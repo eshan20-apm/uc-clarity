@@ -1,0 +1,962 @@
+{
+  "metadata": {
+    "gst_rate": 0.18,
+    "cities": ["Kolkata", "Bengaluru", "Gurugram"],
+    "warranty_days": {
+      "ac_appliance": 30,
+      "kitchen_bath_cleaning": 0,
+      "womens_salon_spa": 0,
+      "mens_salon_spa": 0,
+      "painting_waterproofing": 365,
+      "electrician_plumber_carpenter": 30,
+      "native_water_purifier": 90,
+      "native_smart_lock": 90,
+      "native_ac": 90
+    },
+    "competitor_baseline_profiles": {
+      "ac_appliance": {
+        "typical_equipment": "Manual bucket wash, handheld brush, or cloth wipe without high-pressure jet shroud",
+        "typical_warranty": "No written service warranty or follow-up protection",
+        "gst_and_billing": "Verbal cash quote; gas refill or part charges often added mid-visit without fixed rate card",
+        "hidden_risk": "Water splash risk on wall paint/PCB and unverified gas refill claims"
+      },
+      "kitchen_bath_cleaning": {
+        "typical_equipment": "Household soap, abrasive scrubbers, and cloth wiping without commercial degreaser or steam",
+        "typical_warranty": "No structured post-service re-work assurance",
+        "gst_and_billing": "Informal lump-sum quote with variable scope exclusions (chimney/exhaust/grout)",
+        "hidden_risk": "Harsh acid cleaners can etch steel hobs, granite, or chrome bathroom fittings"
+      },
+      "womens_salon_spa": {
+        "typical_equipment": "Shared salon wax pots/spatulas and unsealed multi-use jars",
+        "typical_warranty": "No hygiene guarantee or standardized brand-sealed kits",
+        "gst_and_billing": "Add-on serums or threading/tan packs billed informally at checkout",
+        "hidden_risk": "Re-used spatulas and inconsistent hygiene in crowded walk-in salons"
+      },
+      "mens_salon_spa": {
+        "typical_equipment": "Shared barber towels/clippers without hospital-grade sanitization pouch",
+        "typical_warranty": "No standardized grooming hygiene checklist",
+        "gst_and_billing": "Walk-in wait time plus surprise add-on charges for wash, beard, or detan",
+        "hidden_risk": "Unsterilized blades/combs and rushed cuts during peak hours"
+      },
+      "painting_waterproofing": {
+        "typical_equipment": "Visual guesswork without digital moisture meter; local putty mix without primer coat",
+        "typical_warranty": "Verbal assurance only; contractor disappears if dampness returns",
+        "gst_and_billing": "Lump-sum estimate that escalates mid-work for extra coats or scaffolding",
+        "hidden_risk": "Painting directly over active dampness causes peeling within 60 days"
+      },
+      "electrician_plumber_carpenter": {
+        "typical_equipment": "Basic screwdriver/pliers without digital multimeter or pipe pressure check",
+        "typical_warranty": "No post-visit workmanship warranty",
+        "gst_and_billing": "Arbitrary visiting fee + unverified local market markup on spare switches/valves",
+        "hidden_risk": "Unrated spare parts causing MCB trips or slow concealed leaks"
+      },
+      "native_water_purifier": {
+        "typical_equipment": "Generic unbranded third-party filters without TDS calibration or genuine seal",
+        "typical_warranty": "No manufacturer warranty protection on RO membrane or pump",
+        "gst_and_billing": "Frequent AMC upsell calls and variable filter-pack pricing",
+        "hidden_risk": "Non-OEM filters void purifier protection and fail to hold safe TDS levels"
+      },
+      "native_smart_lock": {
+        "typical_equipment": "Unfamiliar local locksmith tools risking door-frame misalignment",
+        "typical_warranty": "No Native hardware warranty coverage on mortise cuts",
+        "gst_and_billing": "Trial-and-error labor charges without laser alignment template",
+        "hidden_risk": "Improper mortise routing causes deadbolt friction and fast battery drain"
+      },
+      "native_ac": {
+        "typical_equipment": "Generic wash without Native smart-sensor diagnostics or PCB shroud protection",
+        "typical_warranty": "No Native smart-inverter warranty protection",
+        "gst_and_billing": "Unverified gas/sensor upsells without app-paired error diagnostics",
+        "hidden_risk": "High-pressure water on smart inverter boards or mismatched refrigerant"
+      }
+    }
+  },
+  "services": [
+    {
+      "id": "ac_foam_jet",
+      "category": "ac_appliance",
+      "name": "Foam-Jet AC Service",
+      "short_name": "Foam-Jet AC",
+      "duration_mins": 45,
+      "base_price": 599,
+      "rating": "4.84",
+      "reviews_label": "120K+ bookings",
+      "inclusions": [
+        "Foam-jet spray on cooling coils & blower",
+        "Filter & drain-pipe pressure flush",
+        "Waterproof AC jacket (zero wall mess)"
+      ],
+      "uc_equipment": "High-pressure jet pump, non-corrosive foam spray & spill-guard AC jacket",
+      "warranty_text": "30-day UC service warranty on workmanship",
+      "addon_probabilities": [
+        { "label": "Cleaning only (no extra parts)", "percent": 65, "addon_id": null },
+        { "label": "Capacitor / minor part", "percent": 25, "addon_id": "ac_capacitor" },
+        { "label": "Gas refill + leak test", "percent": 10, "addon_id": "ac_gas_refill" }
+      ]
+    },
+    {
+      "id": "ac_cooling_check",
+      "category": "ac_appliance",
+      "name": "AC Cooling Check & Repair",
+      "short_name": "AC Cooling Check",
+      "duration_mins": 30,
+      "base_price": 299,
+      "rating": "4.79",
+      "reviews_label": "68K+ bookings",
+      "inclusions": [
+        "Complete cooling & airflow diagnostics",
+        "PSI pressure & electrical clamp check",
+        "Inspection fee adjusted against repair"
+      ],
+      "uc_equipment": "Digital manifold PSI gauge, clamp multimeter & nitrogen leak-check kit",
+      "warranty_text": "30-day warranty on repaired parts & workmanship",
+      "addon_probabilities": [
+        { "label": "Check & minor tune-up only", "percent": 40, "addon_id": null },
+        { "label": "Capacitor / drain flush", "percent": 35, "addon_id": "ac_capacitor" },
+        { "label": "Gas refill + leak test", "percent": 25, "addon_id": "ac_gas_refill" }
+      ]
+    },
+    {
+      "id": "kitchen_complete",
+      "category": "kitchen_bath_cleaning",
+      "name": "Complete Kitchen Cleaning",
+      "short_name": "Complete Kitchen",
+      "duration_mins": 90,
+      "base_price": 999,
+      "rating": "4.82",
+      "reviews_label": "85K+ bookings",
+      "inclusions": [
+        "Gas stove, tiles, sink & slab degreasing",
+        "External cabinet & exhaust wipe-down",
+        "Food-safe, non-caustic degreaser"
+      ],
+      "uc_equipment": "Commercial steam/foam degreaser, microfiber pads & food-safe surface solutions",
+      "warranty_text": "Fixed-scope checklist walkthrough before sign-off",
+      "addon_probabilities": [
+        { "label": "Standard deep clean only", "percent": 70, "addon_id": null },
+        { "label": "Chimney heavy degrease", "percent": 20, "addon_id": "chimney_deep_degrease" },
+        { "label": "Exhaust & tough grout add-on", "percent": 10, "addon_id": "bathroom_grout_descaling" }
+      ]
+    },
+    {
+      "id": "chimney_regular",
+      "category": "kitchen_bath_cleaning",
+      "name": "Regular Chimney & Stove Clean",
+      "short_name": "Chimney & Stove",
+      "duration_mins": 45,
+      "base_price": 399,
+      "rating": "4.81",
+      "reviews_label": "54K+ bookings",
+      "inclusions": [
+        "Baffle filter & oil-tray degreasing",
+        "Chimney outer hood & glass polish",
+        "4-burner gas hob surface clean"
+      ],
+      "uc_equipment": "Hot-water enzyme soak tray, non-scratch nylon brushes & steel-safe polish",
+      "warranty_text": "Fixed-scope checklist walkthrough before sign-off",
+      "addon_probabilities": [
+        { "label": "Filter & hob clean only", "percent": 75, "addon_id": null },
+        { "label": "Heavy motor/carbon degrease", "percent": 25, "addon_id": "chimney_deep_degrease" }
+      ]
+    },
+    {
+      "id": "bathroom_intense",
+      "category": "kitchen_bath_cleaning",
+      "name": "Intense Bathroom Cleaning",
+      "short_name": "Intense Bathroom",
+      "duration_mins": 60,
+      "base_price": 499,
+      "rating": "4.86",
+      "reviews_label": "140K+ bookings",
+      "inclusions": [
+        "Hard-water scale removal on taps & glass",
+        "Tile scrubbing, WC & basin sanitization",
+        "Exhaust fan & mirror detailing"
+      ],
+      "uc_equipment": "Rotary scrubber machine, chrome-safe descaler & hospital-grade disinfectant",
+      "warranty_text": "Fixed-scope checklist walkthrough before sign-off",
+      "addon_probabilities": [
+        { "label": "Standard intense clean only", "percent": 80, "addon_id": null },
+        { "label": "Heavy grout descaling", "percent": 20, "addon_id": "bathroom_grout_descaling" }
+      ]
+    },
+    {
+      "id": "womens_rollon_wax",
+      "category": "womens_salon_spa",
+      "name": "Roll-On Waxing & Threading Pack",
+      "short_name": "Roll-On Waxing",
+      "duration_mins": 60,
+      "base_price": 699,
+      "rating": "4.88",
+      "reviews_label": "95K+ bookings",
+      "inclusions": [
+        "Single-use Rica roll-on cartridge (full arms & legs)",
+        "Underarm peel-off wax & soothing aloe gel",
+        "Eyebrow + upper-lip threading included"
+      ],
+      "uc_equipment": "Single-use sealed Rica roll-on cartridges, disposable sheets & sanitized tools",
+      "warranty_text": "100% sealed mono-dose hygiene guarantee",
+      "addon_probabilities": [
+        { "label": "Selected pack only", "percent": 80, "addon_id": null },
+        { "label": "Soothing post-wax serum", "percent": 20, "addon_id": "salon_serum_upgrade" }
+      ]
+    },
+    {
+      "id": "womens_glow_facial",
+      "category": "womens_salon_spa",
+      "name": "O3+ Glow Facial & Cleanup",
+      "short_name": "Glow Facial",
+      "duration_mins": 50,
+      "base_price": 899,
+      "rating": "4.85",
+      "reviews_label": "72K+ bookings",
+      "inclusions": [
+        "Sealed single-session O3+ facial kit",
+        "Ultrasonic blackhead extraction & face massage",
+        "Fresh disposable headband, gown & sponges"
+      ],
+      "uc_equipment": "Brand-sealed single-session facial sachets & ultrasonic facial spatula",
+      "warranty_text": "100% sealed mono-dose hygiene guarantee",
+      "addon_probabilities": [
+        { "label": "Selected facial only", "percent": 85, "addon_id": null },
+        { "label": "Under-eye / neck mask add-on", "percent": 15, "addon_id": "salon_serum_upgrade" }
+      ]
+    },
+    {
+      "id": "womens_aroma_spa",
+      "category": "womens_salon_spa",
+      "name": "De-Stress Aromatherapy Body Spa",
+      "short_name": "Aroma Body Spa",
+      "duration_mins": 60,
+      "base_price": 1299,
+      "rating": "4.89",
+      "reviews_label": "61K+ bookings",
+      "inclusions": [
+        "60-min Swedish/aroma full-body therapy",
+        "Portable sanitized massage table & fresh linens",
+        "Warm essential oil blend for neck & back relief"
+      ],
+      "uc_equipment": "Foldable spa bed, disposable bedsheets & sealed aroma oil sachets",
+      "warranty_text": "Verified female therapist & hygiene-sealed kit",
+      "addon_probabilities": [
+        { "label": "60-min spa session only", "percent": 85, "addon_id": null },
+        { "label": "15-min foot reflexology add-on", "percent": 15, "addon_id": "salon_serum_upgrade" }
+      ]
+    },
+    {
+      "id": "mens_haircut_beard",
+      "category": "mens_salon_spa",
+      "name": "Haircut, Beard Styling & Wash",
+      "short_name": "Haircut & Beard",
+      "duration_mins": 45,
+      "base_price": 399,
+      "rating": "4.85",
+      "reviews_label": "110K+ bookings",
+      "inclusions": [
+        "Consultation-led haircut & precision clipper fade",
+        "Beard shaping with fresh disposable blade",
+        "Clean-up floor sheet & post-cut rinse"
+      ],
+      "uc_equipment": "UV-sanitized clippers, single-use razor blades & disposable cape",
+      "warranty_text": "Sanitized tool pouch opened in front of you",
+      "addon_probabilities": [
+        { "label": "Haircut & beard only", "percent": 75, "addon_id": null },
+        { "label": "10-min detan / head massage", "percent": 25, "addon_id": "mens_detan_addon" }
+      ]
+    },
+    {
+      "id": "mens_detan_massage",
+      "category": "mens_salon_spa",
+      "name": "Detan Cleanup & Head Massage",
+      "short_name": "Detan & Massage",
+      "duration_mins": 40,
+      "base_price": 499,
+      "rating": "4.83",
+      "reviews_label": "48K+ bookings",
+      "inclusions": [
+        "Face & neck charcoal/vitamin-C detan pack",
+        "20-min relaxing oil head & shoulder massage",
+        "Single-use towel & cleansing wipes"
+      ],
+      "uc_equipment": "Mono-dose detan sachets & sanitized grooming kit",
+      "warranty_text": "Zero shared jars or unsealed bottles",
+      "addon_probabilities": [
+        { "label": "Detan & massage only", "percent": 85, "addon_id": null },
+        { "label": "Beard trim add-on", "percent": 15, "addon_id": "mens_detan_addon" }
+      ]
+    },
+    {
+      "id": "painting_damp_inspection",
+      "category": "painting_waterproofing",
+      "name": "Dampness & Wall Inspection Visit",
+      "short_name": "Wall Inspection",
+      "duration_mins": 45,
+      "base_price": 199,
+      "rating": "4.80",
+      "reviews_label": "34K+ bookings",
+      "inclusions": [
+        "Digital moisture-meter scan on damp patches",
+        "Laser wall area measurement & fixed quote",
+        "Fee 100% adjusted in painting/waterproofing order"
+      ],
+      "uc_equipment": "Protimeter digital moisture scanner & laser distance meter",
+      "warranty_text": "1-year waterproofing warranty on full treatment",
+      "addon_probabilities": [
+        { "label": "Inspection + measurement only", "percent": 45, "addon_id": null },
+        { "label": "Damp-proof polymer coat", "percent": 35, "addon_id": "waterproofing_polymer_coat" },
+        { "label": "Full room repainting", "percent": 20, "addon_id": "room_putty_primer" }
+      ]
+    },
+    {
+      "id": "painting_waterproof_coat",
+      "category": "painting_waterproofing",
+      "name": "Bathroom / Balcony Waterproofing Coat",
+      "short_name": "Waterproofing Coat",
+      "duration_mins": 150,
+      "base_price": 2499,
+      "rating": "4.84",
+      "reviews_label": "22K+ bookings",
+      "inclusions": [
+        "Epoxy grout filling for tile joints (no breaking)",
+        "2 coats elastomeric waterproof membrane",
+        "Post-cure water ponding check"
+      ],
+      "uc_equipment": "Epoxy tile-grout gun, moisture meter & Dr. Fixit / Asian Paints sealants",
+      "warranty_text": "1-year UC leak-free waterproofing warranty",
+      "addon_probabilities": [
+        { "label": "Standard waterproofing coat only", "percent": 75, "addon_id": null },
+        { "label": "Adjacent wall damp treatment", "percent": 25, "addon_id": "waterproofing_polymer_coat" }
+      ]
+    },
+    {
+      "id": "painting_single_room",
+      "category": "painting_waterproofing",
+      "name": "Single Room Repainting (1 Coat)",
+      "short_name": "Room Repaint",
+      "duration_mins": 240,
+      "base_price": 3999,
+      "rating": "4.82",
+      "reviews_label": "41K+ bookings",
+      "inclusions": [
+        "Furniture masking & floor drop-cloth cover",
+        "Minor crack putty touch-up + 1 finish coat",
+        "Asian Paints / Berger washable emulsion"
+      ],
+      "uc_equipment": "Dust-free pole sander, masking sheets & sealed brand paint buckets",
+      "warranty_text": "1-year workmanship warranty on peeling/flaking",
+      "addon_probabilities": [
+        { "label": "1-coat refresh only", "percent": 70, "addon_id": null },
+        { "label": "Full 2-coat putty + primer", "percent": 30, "addon_id": "room_putty_primer" }
+      ]
+    },
+    {
+      "id": "electrician_visit",
+      "category": "electrician_plumber_carpenter",
+      "name": "Electrician Inspection & Switch Fix",
+      "short_name": "Electrician Fix",
+      "duration_mins": 30,
+      "base_price": 149,
+      "rating": "4.83",
+      "reviews_label": "190K+ bookings",
+      "inclusions": [
+        "Switchboard / MCB / fan regulator check",
+        "Digital multimeter voltage & earthing test",
+        "Visit fee covers first minor fix"
+      ],
+      "uc_equipment": "Digital clamp multimeter, insulated VDE screwdrivers & socket tester",
+      "warranty_text": "30-day workmanship warranty on wiring & switches",
+      "addon_probabilities": [
+        { "label": "Minor fix within visit fee", "percent": 65, "addon_id": null },
+        { "label": "MCB / heavy socket replacement", "percent": 35, "addon_id": "mcb_switch_module" }
+      ]
+    },
+    {
+      "id": "plumber_tap_leak",
+      "category": "electrician_plumber_carpenter",
+      "name": "Plumber Tap / Leak Repair",
+      "short_name": "Plumber Repair",
+      "duration_mins": 40,
+      "base_price": 199,
+      "rating": "4.81",
+      "reviews_label": "155K+ bookings",
+      "inclusions": [
+        "Mixer tap spindle / washer leak repair",
+        "Sink waste-pipe & flush valve inspection",
+        "Post-repair pressure leak test"
+      ],
+      "uc_equipment": "Basin wrench, Teflon sealing kit & non-scratch strap wrench",
+      "warranty_text": "30-day leak-free workmanship warranty",
+      "addon_probabilities": [
+        { "label": "Washer/spindle repair only", "percent": 65, "addon_id": null },
+        { "label": "New angle cock / concealed valve", "percent": 35, "addon_id": "plumbing_valve_kit" }
+      ]
+    },
+    {
+      "id": "carpenter_hinge_door",
+      "category": "electrician_plumber_carpenter",
+      "name": "Carpenter Hinge & Door Alignment",
+      "short_name": "Carpenter Fix",
+      "duration_mins": 45,
+      "base_price": 249,
+      "rating": "4.80",
+      "reviews_label": "92K+ bookings",
+      "inclusions": [
+        "Wardrobe soft-close hinge or drawer channel fix",
+        "Main door latch / stopper alignment",
+        "Clean wood-dust wipe-down after work"
+      ],
+      "uc_equipment": "Cordless drill, spirit level & concealed hinge jig",
+      "warranty_text": "30-day alignment & fitting warranty",
+      "addon_probabilities": [
+        { "label": "Alignment & screws only", "percent": 70, "addon_id": null },
+        { "label": "New soft-close hinge pair", "percent": 30, "addon_id": "carpenter_hinge_pair" }
+      ]
+    },
+    {
+      "id": "native_ro_service",
+      "category": "native_water_purifier",
+      "name": "Native RO Filter & Membrane Service",
+      "short_name": "Native RO Service",
+      "duration_mins": 45,
+      "base_price": 1199,
+      "rating": "4.87",
+      "reviews_label": "38K+ bookings",
+      "inclusions": [
+        "Genuine Native sediment & carbon filter kit",
+        "Tank sanitization + UV/UF chamber flush",
+        "Input vs. output digital TDS & taste check"
+      ],
+      "uc_equipment": "QR-verified Native OEM filter pack & calibrated HM digital TDS meter",
+      "warranty_text": "90-day warranty on Native genuine filters",
+      "addon_probabilities": [
+        { "label": "Standard filter service only", "percent": 75, "addon_id": null },
+        { "label": "RO membrane replacement", "percent": 25, "addon_id": "native_ro_membrane" }
+      ]
+    },
+    {
+      "id": "native_ro_install",
+      "category": "native_water_purifier",
+      "name": "Native M1 / M2 RO Installation",
+      "short_name": "Native RO Install",
+      "duration_mins": 60,
+      "base_price": 699,
+      "rating": "4.86",
+      "reviews_label": "29K+ bookings",
+      "inclusions": [
+        "Wall-mount drilling & inlet diverter valve fit",
+        "First-flush TDS calibration & Native app pairing",
+        "Zero-leak pressure check"
+      ],
+      "uc_equipment": "Tile-safe diamond drill bit, pressure regulator & digital TDS tester",
+      "warranty_text": "90-day installation & leak-free warranty",
+      "addon_probabilities": [
+        { "label": "Standard installation only", "percent": 85, "addon_id": null },
+        { "label": "Extra inlet pipe / booster valve", "percent": 15, "addon_id": "native_ro_membrane" }
+      ]
+    },
+    {
+      "id": "native_lock_install",
+      "category": "native_smart_lock",
+      "name": "Native Smart Lock Pro Installation",
+      "short_name": "Smart Lock Install",
+      "duration_mins": 60,
+      "base_price": 999,
+      "rating": "4.88",
+      "reviews_label": "19K+ bookings",
+      "inclusions": [
+        "Precision laser-template mortise routing",
+        "Deadbolt, strike-plate & handle calibration",
+        "Fingerprint, PIN & Native app setup walkthrough"
+      ],
+      "uc_equipment": "Native mortise jig template, digital caliper & wood router",
+      "warranty_text": "90-day precision installation warranty",
+      "addon_probabilities": [
+        { "label": "Standard wooden door install", "percent": 80, "addon_id": null },
+        { "label": "Metal/extra strike-plate kit", "percent": 20, "addon_id": "smart_lock_mortise_kit" }
+      ]
+    },
+    {
+      "id": "native_lock_check",
+      "category": "native_smart_lock",
+      "name": "Smart Lock Calibration & Health Check",
+      "short_name": "Lock Calibration",
+      "duration_mins": 30,
+      "base_price": 399,
+      "rating": "4.84",
+      "reviews_label": "11K+ bookings",
+      "inclusions": [
+        "Door-frame & latch alignment tuning",
+        "Fingerprint sensor clean & firmware check",
+        "Battery drain & emergency USB-C port test"
+      ],
+      "uc_equipment": "Native diagnostic tool, alignment shims & contact cleaner",
+      "warranty_text": "90-day calibration warranty",
+      "addon_probabilities": [
+        { "label": "Alignment & calibration only", "percent": 85, "addon_id": null },
+        { "label": "Strike-plate / sensor module", "percent": 15, "addon_id": "smart_lock_mortise_kit" }
+      ]
+    },
+    {
+      "id": "native_ac_foam_service",
+      "category": "native_ac",
+      "name": "Native Inverter AC Deep Foam Service",
+      "short_name": "Native AC Service",
+      "duration_mins": 45,
+      "base_price": 699,
+      "rating": "4.90",
+      "reviews_label": "26K+ bookings",
+      "inclusions": [
+        "Native inverter-safe coil foam-jet clean",
+        "Smart thermostat sensor & Wi-Fi telemetry check",
+        "Spill-guard jacket + drain pressure flush"
+      ],
+      "uc_equipment": "Native PCB-shielded jet pump & digital inverter analyzer",
+      "warranty_text": "90-day Native AC service warranty",
+      "addon_probabilities": [
+        { "label": "Smart service only", "percent": 75, "addon_id": null },
+        { "label": "Drain / sensor calibration", "percent": 15, "addon_id": "ac_drain_pipe" },
+        { "label": "Copper flare / refrigerant top-up", "percent": 10, "addon_id": "native_ac_copper_kit" }
+      ]
+    },
+    {
+      "id": "native_ac_install",
+      "category": "native_ac",
+      "name": "Native Smart AC Installation & Pairing",
+      "short_name": "Native AC Install",
+      "duration_mins": 90,
+      "base_price": 1499,
+      "rating": "4.88",
+      "reviews_label": "18K+ bookings",
+      "inclusions": [
+        "Core drilling, indoor/outdoor mounting & vacuuming",
+        "Nitrogen pressure test before refrigerant release",
+        "Native app energy-tracking & voice pairing"
+      ],
+      "uc_equipment": "Vacuum pump, torque wrench & Native calibration kit",
+      "warranty_text": "90-day zero-leak installation warranty",
+      "addon_probabilities": [
+        { "label": "Standard kit install only", "percent": 65, "addon_id": null },
+        { "label": "Extra insulated copper piping", "percent": 35, "addon_id": "native_ac_copper_kit" }
+      ]
+    }
+  ],
+  "rate_cards": [
+    {
+      "id": "ac_gas_refill",
+      "category": "ac_appliance",
+      "label": "AC Gas Refill (Complete + Leak Test)",
+      "min_price": 2400,
+      "max_price": 2900,
+      "standard_price": 2500,
+      "unit": "per split/window AC",
+      "urgency_level": "verify_first",
+      "what_is_happening": "Standing refrigerant pressure dropped below normal operating PSI or a flare joint is seeping.",
+      "can_it_wait_note": "Verify before approving: if the AC cooled for the first 10 minutes, it may only need a coil clean or ₹550 capacitor—not a ₹2,500+ gas refill. Even if gas is low, never refill without fixing the leak first.",
+      "proof_checklist": [
+        "Ask the technician to show standing and running PSI pressure on a manifold gauge (R32/R410A typically runs at 110–140 PSI; R22 at 60–70 PSI).",
+        "Confirm a soap-bubble or nitrogen leak test is performed on flare nuts and coil U-bends before charging refrigerant."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Did the AC cool at all for the first 10 mins?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the pro show a PSI pressure gauge?" }
+      ]
+    },
+    {
+      "id": "ac_capacitor",
+      "category": "ac_appliance",
+      "label": "AC Start/Run Capacitor Replacement",
+      "min_price": 450,
+      "max_price": 750,
+      "standard_price": 550,
+      "unit": "per unit",
+      "urgency_level": "do_now",
+      "what_is_happening": "Outdoor compressor fails to start or trips after 10 mins because the capacitor µF value has degraded.",
+      "can_it_wait_note": "Recommended now if confirmed on multimeter—running a weak capacitor strains the compressor motor.",
+      "proof_checklist": [
+        "Ask the technician to show the weak/swollen capacitor reading on a digital multimeter (µF below rated spec).",
+        "Verify the replacement capacitor matches the exact µF rating printed on the AC outdoor nameplate."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Does the indoor fan blow air without the outdoor compressor kicking in?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the technician test the old capacitor with a multimeter?" }
+      ]
+    },
+    {
+      "id": "ac_pcb_repair",
+      "category": "ac_appliance",
+      "label": "AC Inverter PCB Repair",
+      "min_price": 1200,
+      "max_price": 1800,
+      "standard_price": 1500,
+      "unit": "per PCB board",
+      "proof_checklist": [
+        "Ask the technician to show the flashing LED error code or multimeter voltage drop across the PCB terminal.",
+        "Confirm whether it is a component-level repair (relay/sensor) or full board replacement before approving."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Is the AC blinking an error code or failing to power on?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the technician verify power supply voltage with a multimeter?" }
+      ]
+    },
+    {
+      "id": "ac_drain_pipe",
+      "category": "ac_appliance",
+      "label": "AC Drain Pipe Pressure Flush",
+      "min_price": 300,
+      "max_price": 500,
+      "standard_price": 350,
+      "unit": "per indoor unit",
+      "proof_checklist": [
+        "Inspect the indoor drain tray for algae/sludge blockage before flushing.",
+        "Confirm smooth water drainage out of the outdoor outlet pipe after the flush."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Is water dripping from the indoor unit while cooling still works?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the technician show visible sludge or blockage in the drain tray?" }
+      ]
+    },
+    {
+      "id": "chimney_deep_degrease",
+      "category": "kitchen_bath_cleaning",
+      "label": "Chimney Motor & Baffle Heavy Degrease",
+      "min_price": 550,
+      "max_price": 750,
+      "standard_price": 599,
+      "unit": "per chimney",
+      "proof_checklist": [
+        "Check oil-collector tray and inner blower housing for baked-on carbon residue before starting.",
+        "Test chimney suction speed and vibration noise after reassembly."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Is oil dripping from the chimney baffle or suction noticeably weak?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the pro show baked-on grease inside the inner blower housing?" }
+      ]
+    },
+    {
+      "id": "bathroom_grout_descaling",
+      "category": "kitchen_bath_cleaning",
+      "label": "Heavy Hard-Water Scale & Grout Descaling",
+      "min_price": 350,
+      "max_price": 550,
+      "standard_price": 450,
+      "unit": "per bathroom",
+      "proof_checklist": [
+        "Confirm a small corner spot-test is done on granite/marble tiles before full descaling.",
+        "Check chrome taps and glass partition clarity under bright light before sign-off."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Are white chalky mineral crusts stuck around taps or shower glass?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the pro confirm the descaler is safe for your tile/stone type?" }
+      ]
+    },
+    {
+      "id": "salon_serum_upgrade",
+      "category": "womens_salon_spa",
+      "label": "Sealed Post-Service Serum / Eye Mask Add-On",
+      "min_price": 199,
+      "max_price": 349,
+      "standard_price": 249,
+      "unit": "per sachet",
+      "proof_checklist": [
+        "Verify the add-on sachet is brand-sealed and opened fresh in front of you.",
+        "Confirm the exact rate-card price before application."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Did you request an extra calming serum or eye mask?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the therapist show the sealed single-use sachet?" }
+      ]
+    },
+    {
+      "id": "mens_detan_addon",
+      "category": "mens_salon_spa",
+      "label": "Charcoal Detan / Beard Trim Add-On",
+      "min_price": 199,
+      "max_price": 299,
+      "standard_price": 249,
+      "unit": "per session",
+      "proof_checklist": [
+        "Verify single-use sachet and fresh disposable razor blade.",
+        "Confirm the add-on appears on the UC digital job card."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Did you opt in for the detan or massage add-on?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the stylist show a sealed mono-dose sachet?" }
+      ]
+    },
+    {
+      "id": "waterproofing_polymer_coat",
+      "category": "painting_waterproofing",
+      "label": "Damp-Proof Polymer Treatment (Per Wall)",
+      "min_price": 1200,
+      "max_price": 1800,
+      "standard_price": 1500,
+      "unit": "per 100 sq ft",
+      "proof_checklist": [
+        "Ask the pro to show the digital moisture-meter reading (>15% moisture requires sealing before painting).",
+        "Verify sealed brand waterproofing chemical container before mixing."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Is the wall showing bubbling paint or white salt efflorescence?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the pro measure wall dampness with a digital moisture meter?" }
+      ]
+    },
+    {
+      "id": "room_putty_primer",
+      "category": "painting_waterproofing",
+      "label": "2-Coat Wall Putty + Primer Prep",
+      "min_price": 1400,
+      "max_price": 2200,
+      "standard_price": 1750,
+      "unit": "per room",
+      "proof_checklist": [
+        "Check laser wall measurements against the quoted square-footage.",
+        "Confirm sanding and primer drying time between coats."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Are existing walls uneven or chalking heavily?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the pro share laser-measured sq ft dimensions?" }
+      ]
+    },
+    {
+      "id": "mcb_switch_module",
+      "category": "electrician_plumber_carpenter",
+      "label": "Heavy Power Socket / MCB Replacement",
+      "min_price": 350,
+      "max_price": 650,
+      "standard_price": 450,
+      "unit": "per module",
+      "proof_checklist": [
+        "Verify ISI-marked 16A/32A brand rating matching your AC or geyser load.",
+        "Ask the electrician to test voltage & earthing with a clamp/multimeter after install."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Was the MCB tripping or socket heating up under load?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the pro test line load with a multimeter?" }
+      ]
+    },
+    {
+      "id": "plumbing_valve_kit",
+      "category": "electrician_plumber_carpenter",
+      "label": "Brass Angle Cock / Concealed Valve Fix",
+      "min_price": 350,
+      "max_price": 600,
+      "standard_price": 450,
+      "unit": "per point",
+      "urgency_level": "can_wait",
+      "what_is_happening": "Internal tap spindle or angle-valve rubber washer is worn, causing slow dripping at the outlet.",
+      "can_it_wait_note": "If the drip is only at the tap spout and shuts off via the local angle valve, it can wait a few days—though replacing now prevents water waste.",
+      "proof_checklist": [
+        "Inspect the worn spindle/valve showing mineral pitting or cracked O-ring.",
+        "Run water at full pressure for 2 minutes to verify zero drips."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Was the tap dripping continuously even when fully closed?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the plumber show the damaged spindle or valve seat?" }
+      ]
+    },
+    {
+      "id": "plumbing_pipeline_replacement",
+      "category": "electrician_plumber_carpenter",
+      "label": "Full Bathroom / Kitchen Pipeline Section Replacement",
+      "min_price": 1800,
+      "max_price": 3200,
+      "standard_price": 2400,
+      "unit": "per 6–10 ft CPVC/UPVC run",
+      "urgency_level": "do_now",
+      "what_is_happening": "Corroded GI or hairline-cracked concealed pipe behind the wall/sink is leaking under line pressure, so a simple tap washer will not stop the seepage.",
+      "can_it_wait_note": "Cannot safely wait long: active concealed or pressurized pipe leaks soak adjacent walls, trigger paint peeling, and can seep into neighboring apartments.",
+      "proof_checklist": [
+        "Ask the plumber to show the wet/corroded pipe joint or active pressure drop with the main tap closed.",
+        "Verify ISI-marked Ashirvad/Astral CPVC pipe length & elbow count against the UC rate card before work begins."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Is dampness, dripping, or seepage visible even when taps are closed?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the plumber expose/show the cracked or rusted pipe section?" }
+      ]
+    },
+    {
+      "id": "carpenter_hinge_pair",
+      "category": "electrician_plumber_carpenter",
+      "label": "Soft-Close Concealed Hinge Pair",
+      "min_price": 300,
+      "max_price": 500,
+      "standard_price": 380,
+      "unit": "per pair",
+      "proof_checklist": [
+        "Check hydraulic soft-close damping speed on the replacement hinges.",
+        "Verify uniform door gap from top to bottom."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Was the cabinet door sagging or slamming shut?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the carpenter inspect the screw cup before quoting?" }
+      ]
+    },
+    {
+      "id": "native_ro_membrane",
+      "category": "native_water_purifier",
+      "label": "Native OEM RO Membrane Replacement",
+      "min_price": 1450,
+      "max_price": 1850,
+      "standard_price": 1650,
+      "unit": "per membrane",
+      "proof_checklist": [
+        "Scan or inspect the QR-verified Native OEM sealed membrane pouch.",
+        "Verify post-install output TDS reads within 50–150 ppm on the digital TDS meter."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Was output TDS reading above 200 ppm or water flow near zero?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the technician show raw vs. purified TDS on a digital meter?" }
+      ]
+    },
+    {
+      "id": "smart_lock_mortise_kit",
+      "category": "native_smart_lock",
+      "label": "Reinforced Strike-Plate & Alignment Kit",
+      "min_price": 350,
+      "max_price": 550,
+      "standard_price": 450,
+      "unit": "per door",
+      "proof_checklist": [
+        "Verify smooth auto-lock deadbolt throw with zero rubbing sound.",
+        "Test emergency mechanical key and fingerprint unlock 5 times."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Does the door need pushing before the smart lock bolts smoothly?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the technician check alignment with the mortise template?" }
+      ]
+    },
+    {
+      "id": "native_ac_copper_kit",
+      "category": "native_ac",
+      "label": "Insulated Copper Piping & Drain Extension",
+      "min_price": 750,
+      "max_price": 950,
+      "standard_price": 850,
+      "unit": "per meter",
+      "proof_checklist": [
+        "Measure exact extra pipe length beyond the standard 3m kit in front of you.",
+        "Confirm 0.8mm heavy-gauge copper with closed-cell foam insulation & flare leak test."
+      ],
+      "diagnostic_questions": [
+        { "id": "cooled_initially", "prompt": "Is the outdoor unit placed more than 3 meters away from the indoor unit?" },
+        { "id": "psi_gauge_shown", "prompt": "Did the technician measure the exact pipe run with a tape?" }
+      ]
+    }
+  ],
+  "rag_chunks": [
+    {
+      "id": "rag_ac_foam_vs_local",
+      "category": "ac_appliance",
+      "workflow": "compare_local_quote",
+      "tags": ["ac", "foam jet", "local", "compare", "quote", "500", "warranty", "gst"],
+      "title": "Foam-Jet AC Service vs. Typical Local Wash",
+      "content": "UC Foam-Jet AC Service (₹599 + 18% GST = ₹707) uses a high-pressure jet pump, non-corrosive foam coil cleaner, and a waterproof spill-guard jacket plus a 30-day workmanship warranty. Typical local ₹400–₹500 washes rely on manual brush/bucket rinsing, offer no written warranty, and frequently add verbal gas-refill upsells mid-visit."
+    },
+    {
+      "id": "rag_kitchen_vs_local",
+      "category": "kitchen_bath_cleaning",
+      "workflow": "compare_local_quote",
+      "tags": ["kitchen", "chimney", "bathroom", "local", "compare", "quote", "cleaning"],
+      "title": "UC Deep Cleaning vs. Informal Local Cleaners",
+      "content": "UC kitchen and bathroom services use rotary scrubbers, food-safe degreasers, and chrome-safe hard-water descalers with fixed checklists and transparent 18% GST billing. Informal cleaners typically use household soap or harsh acid that can etch steel hobs and brass fittings."
+    },
+    {
+      "id": "rag_salon_hygiene_compare",
+      "category": "womens_salon_spa",
+      "workflow": "compare_local_quote",
+      "tags": ["salon", "women", "waxing", "facial", "spa", "local", "hygiene", "sealed"],
+      "title": "UC Women's Salon & Spa vs. Local Walk-In Salons",
+      "content": "UC Women's Salon & Spa uses single-use Rica roll-on wax cartridges, sealed mono-dose facial kits, and disposable sheets at transparent 18% GST rates—eliminating shared wax pots and surprise add-on billing."
+    },
+    {
+      "id": "rag_mens_salon_compare",
+      "category": "mens_salon_spa",
+      "workflow": "compare_local_quote",
+      "tags": ["men", "haircut", "beard", "massage", "salon", "local", "hygiene"],
+      "title": "UC Men's Salon & Grooming Standards",
+      "content": "UC Men's Salon brings UV-sanitized clippers, fresh disposable blades, and mono-dose detan sachets straight to your home with fixed rate-card pricing and zero walk-in wait time."
+    },
+    {
+      "id": "rag_painting_moisture_protocol",
+      "category": "painting_waterproofing",
+      "workflow": "verify_onsite_quote",
+      "tags": ["painting", "waterproofing", "damp", "moisture", "wall", "coat", "warranty"],
+      "title": "Moisture-Meter Verification Before Painting",
+      "content": "Never approve repainting over damp walls without a digital moisture-meter check. Painting over active moisture (>15%) causes bubbling within 60 days. UC waterproofing treatments carry a 1-year leak-free warranty."
+    },
+    {
+      "id": "rag_handyman_rate_transparency",
+      "category": "electrician_plumber_carpenter",
+      "workflow": "simulate_all_in_bill",
+      "tags": ["electrician", "plumber", "carpenter", "switch", "tap", "hinge", "mcb", "leak"],
+      "title": "Fixed Visiting Fee & Spare-Part Transparency",
+      "content": "Electrician (₹149), Plumber (₹199), and Carpenter (₹249) inspection visits cover minor adjustments and include a 30-day workmanship warranty. Any spare MCB, brass valve, or soft-close hinge follows a fixed rate card."
+    },
+    {
+      "id": "rag_native_ro_tds_protocol",
+      "category": "native_water_purifier",
+      "workflow": "verify_onsite_quote",
+      "tags": ["native", "water purifier", "ro", "tds", "filter", "membrane"],
+      "title": "Native Water Purifier OEM Filter & TDS Verification",
+      "content": "Native RO service uses QR-verified OEM filters with a 90-day warranty. Always verify raw vs. purified output TDS on a digital TDS meter (ideal drinking output: 50–150 ppm) before replacing an RO membrane."
+    },
+    {
+      "id": "rag_native_lock_alignment",
+      "category": "native_smart_lock",
+      "workflow": "simulate_all_in_bill",
+      "tags": ["native", "smart lock", "door", "mortise", "install", "calibration"],
+      "title": "Native Smart Lock Precision Mortise Standards",
+      "content": "Native Smart Lock installation uses a laser mortise template so the deadbolt engages effortlessly without door-frame friction—protecting battery life and carrying a 90-day installation warranty."
+    },
+    {
+      "id": "rag_native_ac_smart_care",
+      "category": "native_ac",
+      "workflow": "compare_local_quote",
+      "tags": ["native ac", "inverter", "smart ac", "copper", "warranty"],
+      "title": "Native AC Smart Diagnostics & 90-Day Warranty",
+      "content": "Native AC servicing includes PCB-shielded foam-jet cleaning, inverter telemetry diagnostics, and a 90-day workmanship warranty—preventing moisture damage to smart inverter boards."
+    },
+    {
+      "id": "rag_gst_transparency",
+      "category": "ac_appliance",
+      "workflow": "simulate_all_in_bill",
+      "tags": ["gst", "bill", "total", "hidden", "inspection", "simulate", "estimate"],
+      "title": "Zero-Surprise 18% GST & Inspection Rules",
+      "content": "All UC services carry statutory 18% GST clearly itemized before checkout. Inspection visit fees (such as AC Cooling Check ₹299 or Wall Inspection ₹199) are adjusted into approved rate-card repairs during the same visit."
+    },
+    {
+      "id": "rag_gas_refill_diagnostic",
+      "category": "ac_appliance",
+      "workflow": "verify_onsite_quote",
+      "tags": ["gas", "refill", "3500", "psi", "gauge", "leak", "cooling", "verify"],
+      "title": "When AC Gas Refill Is Actually Needed (Proof Protocol)",
+      "content": "Refrigerant operates in a closed loop and does not 'get used up' over summer. If an AC cooled normally for the first 10 minutes and then tripped, the culprit is more often a weak capacitor or dirty condenser coil rather than empty gas. Always require a manifold PSI gauge check AND a soap-bubble/nitrogen leak test before approving a gas refill. Standard UC rate card for full gas refill + leak test is ₹2,400–₹2,900 (+ 18% GST)."
+    },
+    {
+      "id": "rag_ac_upkeep_healthy",
+      "category": "ac_appliance",
+      "workflow": "run_home_care_checkin",
+      "tags": ["cooling great", "upkeep", "filter", "60 days", "healthy", "ac"],
+      "title": "60-Day AC Healthy Upkeep Tip",
+      "content": "When your Split AC is cooling great at day 60, no technician visit is needed. Slide out the indoor mesh dust filters every 3–4 weeks, rinse gently under running tap water, and air-dry in the shade before snapping back in.",
+      "free_tip": "Rinse the indoor mesh dust filters under tap water once every 3–4 weeks and dry in shade—no technician visit needed yet."
+    },
+    {
+      "id": "rag_kitchen_upkeep_healthy",
+      "category": "kitchen_bath_cleaning",
+      "workflow": "run_home_care_checkin",
+      "tags": ["still spotless", "kitchen", "45 days", "healthy", "chimney", "upkeep"],
+      "title": "45-Day Kitchen Healthy Upkeep Tip",
+      "content": "If your kitchen surfaces are still spotless at day 45, no booking is needed. Wipe the chimney baffle filter outer mesh weekly with warm water and 2 drops of mild dish liquid, and empty the oil-collector cup monthly.",
+      "free_tip": "Empty the chimney oil-collector cup monthly and wipe the glass hood with warm water + a drop of dish soap—no booking needed yet."
+    },
+    {
+      "id": "rag_native_ro_upkeep_healthy",
+      "category": "native_water_purifier",
+      "workflow": "run_home_care_checkin",
+      "tags": ["native", "ro", "purifier", "healthy", "upkeep", "tds"],
+      "title": "Native RO Healthy Upkeep Tip",
+      "content": "If water flow and taste are great, no early filter visit is needed. Run a quick 30-second tank flush once a month if you return from travel.",
+      "free_tip": "Discard the first glass of water after overnight stagnation or a weekend trip—no filter service needed yet."
+    }
+  ]
+}
