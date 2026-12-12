@@ -10,6 +10,7 @@ import { applyGuardrails } from "@/lib/guardrails";
 import {
   calculatePriceBreakdown,
   evaluateRateCardQuote,
+  getLocalVendorAreaAverage,
   getRateCardById,
   getServiceById,
   getServicesByCategory,
@@ -694,6 +695,7 @@ function executeVerifyOnsiteQuote(
       : req.structured_inputs?.quoted_amount ?? extracted ?? 3500;
 
   const evalResult = evaluateRateCardQuote(addonId, quotedAmount);
+  const localArea = getLocalVendorAreaAverage(evalResult.rateCard.id, req.city);
   const cooledInitially = req.structured_inputs?.cooled_initially ?? null;
   const psiGaugeShown = req.structured_inputs?.psi_gauge_shown ?? null;
 
@@ -730,9 +732,13 @@ function executeVerifyOnsiteQuote(
 
   const payload: FairQuoteVerifierPayload = {
     kind: "verify_onsite_quote",
+    city: req.city,
     addon_id: evalResult.rateCard.id,
     addon_label: evalResult.rateCard.label,
     quoted_amount: quotedAmount,
+    local_vendor_avg: localArea.avgPrice,
+    local_vendor_min: localArea.minEstimate,
+    local_vendor_max: localArea.maxEstimate,
     rate_card_min: evalResult.rateCard.min_price,
     rate_card_max: evalResult.rateCard.max_price,
     rate_card_min_with_gst: evalResult.minWithGst,

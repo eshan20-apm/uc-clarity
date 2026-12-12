@@ -60,7 +60,31 @@ export function loadBookings(): BookingRecord[] {
     const raw = window.localStorage.getItem(STORAGE_KEYS.BOOKINGS);
     if (!raw) return SEED_BOOKINGS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEED_BOOKINGS;
+    if (!Array.isArray(parsed) || parsed.length === 0) return SEED_BOOKINGS;
+
+    // Migrate legacy seeded bk_active_ac_101 quote (3500 -> standard UC 2500)
+    return parsed.map((bk: BookingRecord) => {
+      if (
+        bk.id === "bk_active_ac_101" &&
+        bk.midJobAlert?.addonId === "ac_gas_refill" &&
+        bk.midJobAlert?.quotedAmount === 3500
+      ) {
+        return {
+          ...bk,
+          midJobAlert: { ...bk.midJobAlert, quotedAmount: 2500 },
+          timeline: (bk.timeline ?? []).map((ev) =>
+            ev.id === "ev_2"
+              ? {
+                  ...ev,
+                  detail:
+                    "Technician flagged low cooling pressure and quoted ₹2,500 (within UC standard rate card) for AC Gas Refill.",
+                }
+              : ev
+          ),
+        };
+      }
+      return bk;
+    });
   } catch {
     return SEED_BOOKINGS;
   }

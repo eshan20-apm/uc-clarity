@@ -352,7 +352,7 @@ export function ClaritySheet() {
   // Quick interactive inline controls only when opened from specific action CTAs
   const [inlineVerifierOpen, setInlineVerifierOpen] = useState(false);
   const [addonId, setAddonId] = useState("ac_gas_refill");
-  const [quotedExtraInput, setQuotedExtraInput] = useState("3500");
+  const [quotedExtraInput, setQuotedExtraInput] = useState("2500");
   const [cooledInitially, setCooledInitially] = useState<boolean | null>(true);
   const [psiGaugeShown, setPsiGaugeShown] = useState<boolean | null>(false);
 
@@ -881,8 +881,7 @@ export function ClaritySheet() {
                       const id = e.target.value;
                       setAddonId(id);
                       const rc = RATE_CARDS.find((r) => r.id === id);
-                      if (id === "ac_gas_refill") setQuotedExtraInput("3500");
-                      else if (rc) setQuotedExtraInput(String(rc.standard_price + 200));
+                      if (rc) setQuotedExtraInput(String(rc.standard_price));
                     }}
                     className="w-full rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] px-2.5 py-2 text-[11px] text-[#111111]"
                   >

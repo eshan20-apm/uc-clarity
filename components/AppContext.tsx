@@ -89,14 +89,16 @@ function getAlertAddonForBooking(serviceId: string, category: CategoryId): {
   quotedAmount: number;
 } {
   if (serviceId === "plumber_tap_leak") {
-    return { addonId: "plumbing_pipeline_replacement", quotedAmount: 2800 };
+    const rc = getRateCardById("plumbing_pipeline_replacement");
+    return { addonId: rc.id, quotedAmount: rc.standard_price };
   }
   if (category === "ac_appliance" || category === "native_ac") {
-    return { addonId: "ac_gas_refill", quotedAmount: 3500 };
+    const rc = getRateCardById("ac_gas_refill");
+    return { addonId: rc.id, quotedAmount: rc.standard_price };
   }
   const addonId = getCategoryMeta(category).defaultAddonId;
   const rc = getRateCardById(addonId);
-  return { addonId: rc.id, quotedAmount: rc.standard_price + 250 };
+  return { addonId: rc.id, quotedAmount: rc.standard_price };
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {

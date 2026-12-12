@@ -1,7 +1,31 @@
 import knowledgeBase from "@/data/knowledge_base.json";
-import type { CategoryId, RateCardItem, ServiceItem } from "@/lib/types";
+import type { CategoryId, City, RateCardItem, ServiceItem } from "@/lib/types";
 
 export const GST_RATE = knowledgeBase.metadata.gst_rate; // 0.18
+
+const CITY_LOCAL_FACTORS: Record<City, number> = {
+  Kolkata: 1.18,
+  Gurugram: 1.28,
+  Bengaluru: 1.35,
+};
+
+export function getLocalVendorAreaAverage(
+  addonId: string,
+  city: City
+): {
+  avgPrice: number;
+  minEstimate: number;
+  maxEstimate: number;
+} {
+  const rc = getRateCardById(addonId);
+  const factor = CITY_LOCAL_FACTORS[city] ?? 1.3;
+  // Deterministic city-area local vendor average rounded to nearest ₹50
+  const baseRef = Math.max(rc.standard_price, rc.max_price);
+  const avgPrice = Math.round((baseRef * factor) / 50) * 50;
+  const minEstimate = Math.round((avgPrice * 0.9) / 50) * 50;
+  const maxEstimate = Math.round((avgPrice * 1.1) / 50) * 50;
+  return { avgPrice, minEstimate, maxEstimate };
+}
 
 export const SERVICES: ServiceItem[] = knowledgeBase.services as ServiceItem[];
 export const RATE_CARDS: RateCardItem[] = knowledgeBase.rate_cards as RateCardItem[];

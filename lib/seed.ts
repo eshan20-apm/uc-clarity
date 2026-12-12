@@ -115,13 +115,13 @@ export const SEED_BOOKINGS: BookingRecord[] = [
         timeLabel: "11:42 AM",
         title: "Inspection Alert: Extra work flagged",
         detail:
-          "Technician flagged low cooling pressure and quoted ₹3,500 for AC Gas Refill.",
+          "Technician flagged low cooling pressure and quoted ₹2,500 (within UC standard rate card) for AC Gas Refill.",
         type: "alert",
       },
     ],
     midJobAlert: {
       addonId: "ac_gas_refill",
-      quotedAmount: 3500,
+      quotedAmount: 2500,
       status: "pending",
       detectedAt: "11:42 AM",
     },

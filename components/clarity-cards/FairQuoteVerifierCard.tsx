@@ -2,6 +2,8 @@
 
 import React from "react";
 import { ShieldAlert, CheckCircle2 } from "lucide-react";
+import { getLocalVendorAreaAverage } from "@/lib/pricing";
+import { useApp } from "@/components/AppContext";
 import {
   InteractiveProofChecklist,
   PriceGaugeBar,
@@ -14,10 +16,16 @@ export function FairQuoteVerifierCard({
 }: {
   payload: FairQuoteVerifierPayload;
 }) {
+  const { city } = useApp();
   const isAskProof = payload.guidance_badge === "Ask Pro for Proof First";
   const midStandard = Math.round(
     (payload.rate_card_min + payload.rate_card_max) / 2
   );
+  const fallbackLocal = getLocalVendorAreaAverage(payload.addon_id, city);
+  const localAvg = payload.local_vendor_avg ?? fallbackLocal.avgPrice;
+  const localMin = payload.local_vendor_min ?? fallbackLocal.minEstimate;
+  const localMax = payload.local_vendor_max ?? fallbackLocal.maxEstimate;
+  const cityLabel = payload.city ?? city;
 
   return (
     <div className="rounded-2xl bg-[#F5F5F7] border border-[#E5E7EB] p-3.5 space-y-3">
@@ -50,6 +58,10 @@ export function FairQuoteVerifierCard({
 
       {/* Visual Price Gauge & KPIs */}
       <PriceGaugeBar
+        cityLabel={cityLabel}
+        localAvg={localAvg}
+        localMin={localMin}
+        localMax={localMax}
         quotedAmount={payload.quoted_amount}
         minPrice={payload.rate_card_min}
         maxPrice={payload.rate_card_max}

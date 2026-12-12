@@ -242,9 +242,13 @@ export interface BillSimulatorPayload {
 
 export interface FairQuoteVerifierPayload {
   kind: "verify_onsite_quote";
+  city?: City;
   addon_id: string;
   addon_label: string;
   quoted_amount: number;
+  local_vendor_avg?: number;
+  local_vendor_min?: number;
+  local_vendor_max?: number;
   rate_card_min: number;
   rate_card_max: number;
   rate_card_min_with_gst: number;

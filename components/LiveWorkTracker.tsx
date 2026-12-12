@@ -16,6 +16,7 @@ import {
   calculatePriceBreakdown,
   evaluateRateCardQuote,
   formatINR,
+  getLocalVendorAreaAverage,
 } from "@/lib/pricing";
 import { useApp } from "@/components/AppContext";
 import {
@@ -72,6 +73,7 @@ export function LiveWorkTracker({
   highlighted?: boolean;
 }) {
   const {
+    city,
     advanceBookingWorkStage,
     resolveMidJobAlert,
     openClarity,
@@ -82,6 +84,9 @@ export function LiveWorkTracker({
   const alert = booking.midJobAlert;
   const alertEval = alert
     ? evaluateRateCardQuote(alert.addonId, alert.quotedAmount)
+    : null;
+  const localArea = alert
+    ? getLocalVendorAreaAverage(alert.addonId, city)
     : null;
   const baseline = COMPETITOR_BASELINES[booking.category];
 
@@ -252,14 +257,20 @@ export function LiveWorkTracker({
           </div>
 
           {/* 3. Visual Price Gauge & Deterministic GST Breakdown */}
-          <PriceGaugeBar
-            quotedAmount={alert.quotedAmount}
-            minPrice={alertEval.rateCard.min_price}
-            maxPrice={alertEval.rateCard.max_price}
-            standardPrice={alertEval.rateCard.standard_price}
-            rateStatus={alertEval.status}
-            flagLabel={alertEval.flagLabel}
-          />
+          {localArea && (
+            <PriceGaugeBar
+              cityLabel={city}
+              localAvg={localArea.avgPrice}
+              localMin={localArea.minEstimate}
+              localMax={localArea.maxEstimate}
+              quotedAmount={alert.quotedAmount}
+              minPrice={alertEval.rateCard.min_price}
+              maxPrice={alertEval.rateCard.max_price}
+              standardPrice={alertEval.rateCard.standard_price}
+              rateStatus={alertEval.status}
+              flagLabel={alertEval.flagLabel}
+            />
+          )}
 
           {/* 4. Visual UC vs Local Vendor Risk Matrix */}
           <VisualVendorComparison localRisk={baseline.hidden_risk} />

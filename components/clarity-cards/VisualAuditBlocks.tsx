@@ -88,112 +88,129 @@ export function UrgencyMeter({
 }
 
 export function PriceGaugeBar({
+  cityLabel,
+  localAvg,
+  localMin,
+  localMax,
   quotedAmount,
   minPrice,
   maxPrice,
-  standardPrice,
   rateStatus,
   flagLabel,
 }: {
+  cityLabel: string;
+  localAvg: number;
+  localMin?: number;
+  localMax?: number;
   quotedAmount: number;
   minPrice: number;
   maxPrice: number;
-  standardPrice: number;
+  standardPrice?: number;
   rateStatus: "within_range" | "above_range" | "below_range";
   flagLabel: string;
 }) {
   const quotedBreak = calculatePriceBreakdown(quotedAmount);
-  const stdBreak = calculatePriceBreakdown(standardPrice);
 
-  // Visual scale spanning from 0.65 * min to max(max * 1.35, quoted * 1.08)
-  const scaleMin = Math.max(0, Math.round(minPrice * 0.65));
+  // Visual scale spanning from 0.7 * min to max(max * 1.45, localAvg * 1.1, quoted * 1.1)
+  const scaleMin = Math.max(0, Math.round(minPrice * 0.7));
   const scaleMax = Math.max(
-    Math.round(maxPrice * 1.3),
-    Math.round(quotedAmount * 1.08)
+    Math.round(maxPrice * 1.45),
+    Math.round(localAvg * 1.1),
+    Math.round(quotedAmount * 1.1)
   );
   const span = Math.max(1, scaleMax - scaleMin);
 
   const toPct = (val: number) =>
-    Math.min(96, Math.max(4, ((val - scaleMin) / span) * 100));
+    Math.min(95, Math.max(5, ((val - scaleMin) / span) * 100));
 
   const zoneLeftPct = toPct(minPrice);
   const zoneRightPct = toPct(maxPrice);
-  const zoneWidthPct = Math.max(8, zoneRightPct - zoneLeftPct);
+  const zoneWidthPct = Math.max(10, zoneRightPct - zoneLeftPct);
   const quotePct = toPct(quotedAmount);
+  const localPct = toPct(localAvg);
 
   const isHigh = rateStatus === "above_range";
-  const overMax = quotedAmount - maxPrice;
 
   return (
     <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 space-y-3">
-      {/* Side-by-side KPI Tiles */}
+      {/* Side-by-side KPI Tiles: Local Area Avg vs UC Pro Quote */}
       <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-xl p-2.5 border bg-amber-50 border-amber-200">
+          <span className="text-[10px] font-semibold text-amber-900 block">
+            Local Vendor Avg ({cityLabel})
+          </span>
+          <span className="text-sm font-extrabold text-[#111111]">
+            {formatINR(localAvg)}
+          </span>
+          <span className="text-[10px] text-[#52525B] block">
+            {localMin && localMax
+              ? `Area range ${formatINR(localMin)}–${formatINR(localMax)} · No warranty`
+              : "Unstandardized cash quote"}
+          </span>
+        </div>
+
         <div
           className={`rounded-xl p-2.5 border ${
             isHigh
-              ? "bg-amber-50 border-amber-200"
-              : "bg-[#0D9488]/5 border-[#0D9488]/25"
+              ? "bg-amber-50/60 border-amber-300"
+              : "bg-[#0D9488]/10 border-[#0D9488]/35"
           }`}
         >
-          <span className="text-[10px] font-medium text-[#52525B] block">
-            Pro Quoted
+          <span className="text-[10px] font-semibold text-[#0D9488] block">
+            UC Pro Quoted
           </span>
           <span className="text-sm font-extrabold text-[#111111]">
             {formatINR(quotedBreak.base)}
           </span>
           <span className="text-[10px] text-[#52525B] block">
-            {formatINR(quotedBreak.allIn)} incl. 18% GST
-          </span>
-        </div>
-
-        <div className="rounded-xl p-2.5 border bg-[#0D9488]/10 border-[#0D9488]/30">
-          <span className="text-[10px] font-medium text-[#0D9488] block">
-            UC Standard Range
-          </span>
-          <span className="text-sm font-extrabold text-[#111111]">
-            {formatINR(minPrice)}–{formatINR(maxPrice)}
-          </span>
-          <span className="text-[10px] text-[#52525B] block">
-            Typical {formatINR(stdBreak.allIn)} all-in
+            {formatINR(quotedBreak.allIn)} incl. 18% GST · Std {formatINR(minPrice)}–{formatINR(maxPrice)}
           </span>
         </div>
       </div>
 
       {/* Visual Range Track */}
       <div className="space-y-1.5 pt-1">
-        <div className="relative h-5 flex items-center">
-          {/* Base Track */}
+        <div className="relative h-6 flex items-center">
           <div className="w-full h-2.5 rounded-full bg-[#F5F5F7] border border-[#E5E7EB] relative overflow-hidden">
-            {/* Green UC Rate Card Zone */}
+            {/* Green UC Standard Fair Zone */}
             <div
               style={{ left: `${zoneLeftPct}%`, width: `${zoneWidthPct}%` }}
               className="absolute top-0 bottom-0 bg-[#0D9488]/45 rounded-full"
             />
           </div>
 
-          {/* Quoted Price Pin */}
+          {/* UC Pro Quote Pin */}
           <div
             style={{ left: `${quotePct}%` }}
             className="absolute -translate-x-1/2 flex flex-col items-center"
-            title={`Pro quote: ${formatINR(quotedAmount)}`}
+            title={`UC Pro Quoted: ${formatINR(quotedAmount)}`}
           >
             <span
               className={`w-4 h-4 rounded-full border-2 border-white shadow ${
-                isHigh ? "bg-amber-500" : "bg-[#0D9488]"
+                isHigh ? "bg-red-500" : "bg-[#0D9488]"
               }`}
             />
           </div>
+
+          {/* Local Vendor Area Average Pin */}
+          <div
+            style={{ left: `${localPct}%` }}
+            className="absolute -translate-x-1/2 flex flex-col items-center"
+            title={`Local Vendor Avg (${cityLabel}): ${formatINR(localAvg)}`}
+          >
+            <span className="w-3.5 h-3.5 rounded-full border-2 border-white shadow bg-amber-500" />
+          </div>
         </div>
 
-        <div className="flex items-center justify-between text-[10px] text-[#52525B]">
-          <span>UC Fair Zone: {formatINR(minPrice)}–{formatINR(maxPrice)}</span>
-          {isHigh && overMax > 0 ? (
-            <span className="font-bold text-amber-800">
-              +{formatINR(overMax)} above max
-            </span>
-          ) : (
-            <span className="font-bold text-[#0D9488]">Within Range</span>
-          )}
+        <div className="flex items-center justify-between text-[10px] text-[#52525B] gap-2">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#0D9488]" />
+            <span>UC Pro ({formatINR(quotedAmount)})</span>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-amber-500" />
+            <span>Local Avg ({formatINR(localAvg)})</span>
+          </span>
         </div>
       </div>
 
