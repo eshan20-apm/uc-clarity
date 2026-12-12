@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Wind,
@@ -13,9 +13,12 @@ import {
   Lock,
   Cpu,
   ShieldCheck,
+  Search,
+  X,
+  ChevronRight,
 } from "lucide-react";
-import { CATEGORIES } from "@/lib/categories";
-import { useApp } from "@/components/AppContext";
+import { CATEGORIES, getCategoryMeta } from "@/lib/categories";
+import { SERVICES, formatINR } from "@/lib/pricing";
 import { HomeCareStrip } from "@/components/HomeCareStrip";
 import { ClarityFloatingPill } from "@/components/ClarityFloatingPill";
 import type { CategoryId } from "@/lib/types";
@@ -33,18 +36,83 @@ const CATEGORY_ICONS: Record<CategoryId, React.ReactNode> = {
 };
 
 export default function HomePage() {
-  const { city } = useApp();
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+
+  const matchingServices = useMemo(() => {
+    if (!trimmedQuery) return [];
+    return SERVICES.filter(
+      (s) =>
+        s.name.toLowerCase().includes(trimmedQuery) ||
+        s.short_name.toLowerCase().includes(trimmedQuery) ||
+        getCategoryMeta(s.category).name.toLowerCase().includes(trimmedQuery) ||
+        s.inclusions.some((inc) => inc.toLowerCase().includes(trimmedQuery))
+    ).slice(0, 6);
+  }, [trimmedQuery]);
 
   return (
-    <div className="px-4 py-5 space-y-6">
-      {/* Subtle Hero Header */}
-      <section className="space-y-1.5">
-        <p className="text-[11px] font-medium text-[#52525B] uppercase tracking-wider">
-          Home Services in {city}
-        </p>
-        <h1 className="text-xl font-bold text-[#111111] tracking-tight">
-          What does your home need today?
-        </h1>
+    <div className="px-4 py-4 space-y-5">
+      {/* Live Service Search Bar */}
+      <section className="relative">
+        <div className="flex items-center gap-2 rounded-2xl bg-[#FFFFFF] border border-[#E5E7EB] px-3.5 py-2.5 shadow-xs focus-within:border-[#111111]">
+          <Search className="w-4 h-4 text-[#52525B] shrink-0" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search for a service (e.g. AC, waxing, plumber, Native)"
+            aria-label="Search for a service"
+            className="flex-1 bg-transparent text-xs text-[#111111] placeholder:text-[#71717A] focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery("")}
+              className="p-0.5 rounded-full text-[#52525B] hover:bg-[#F5F5F7] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Instant Search Results Dropdown */}
+        {trimmedQuery && (
+          <div className="mt-2 rounded-2xl bg-white border border-[#E5E7EB] shadow-lg overflow-hidden divide-y divide-[#F5F5F7]">
+            {matchingServices.length > 0 ? (
+              matchingServices.map((svc) => (
+                <Link
+                  key={svc.id}
+                  href={`/services?category=${svc.category}&highlight=${svc.id}`}
+                  onClick={() => setSearchQuery("")}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-[#F5F5F7] transition"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#111111] truncate">
+                      {svc.name}
+                    </p>
+                    <p className="text-[10px] text-[#52525B] truncate">
+                      {getCategoryMeta(svc.category).shortName} ·{" "}
+                      {svc.duration_mins} mins
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-bold text-[#111111]">
+                      {formatINR(svc.base_price)}
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-[#71717A]" />
+                  </div>
+                </Link>
+              ))
+            ) : (
+              <div className="px-3.5 py-3 text-xs text-[#52525B]">
+                No exact match for &ldquo;{searchQuery}&rdquo;. Try AC, Kitchen,
+                Salon, Plumbing, or Native.
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* My Home Care / Rebook Strip at the Top (Max 2 Past Services) */}
