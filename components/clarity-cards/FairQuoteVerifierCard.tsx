@@ -1,8 +1,12 @@
 "use client";
 
 import React from "react";
-import { ShieldAlert, CheckCircle2, ClipboardCheck } from "lucide-react";
-import { formatINR } from "@/lib/pricing";
+import { ShieldAlert, CheckCircle2 } from "lucide-react";
+import {
+  InteractiveProofChecklist,
+  PriceGaugeBar,
+  UrgencyMeter,
+} from "@/components/clarity-cards/VisualAuditBlocks";
 import type { FairQuoteVerifierPayload } from "@/lib/types";
 
 export function FairQuoteVerifierCard({
@@ -11,6 +15,9 @@ export function FairQuoteVerifierCard({
   payload: FairQuoteVerifierPayload;
 }) {
   const isAskProof = payload.guidance_badge === "Ask Pro for Proof First";
+  const midStandard = Math.round(
+    (payload.rate_card_min + payload.rate_card_max) / 2
+  );
 
   return (
     <div className="rounded-2xl bg-[#F5F5F7] border border-[#E5E7EB] p-3.5 space-y-3">
@@ -41,45 +48,23 @@ export function FairQuoteVerifierCard({
         </span>
       </div>
 
-      {/* Rate Card Comparison */}
-      <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 space-y-1.5 text-xs">
-        <div className="flex justify-between">
-          <span className="text-[#52525B]">Quoted Extra</span>
-          <span className="font-bold text-[#111111]">
-            {formatINR(payload.quoted_amount)}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-[#52525B]">UC Standard Base Range</span>
-          <span className="font-semibold text-[#111111]">
-            {formatINR(payload.rate_card_min)}–{formatINR(payload.rate_card_max)}
-          </span>
-        </div>
-        <div className="flex justify-between text-[11px] text-[#52525B]">
-          <span>Incl. 18% GST Range</span>
-          <span>
-            {formatINR(payload.rate_card_min_with_gst)}–
-            {formatINR(payload.rate_card_max_with_gst)}
-          </span>
-        </div>
+      {/* Visual Price Gauge & KPIs */}
+      <PriceGaugeBar
+        quotedAmount={payload.quoted_amount}
+        minPrice={payload.rate_card_min}
+        maxPrice={payload.rate_card_max}
+        standardPrice={midStandard}
+        rateStatus={payload.rate_status}
+        flagLabel={payload.rate_flag_label}
+      />
 
-        <div
-          className={`mt-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
-            payload.rate_status === "above_range"
-              ? "bg-amber-50 text-amber-900 border border-amber-200"
-              : "bg-[#0D9488]/10 text-[#0D9488]"
-          }`}
-        >
-          {payload.rate_flag_label}
-        </div>
-      </div>
+      {/* Visual Urgency Meter */}
+      <UrgencyMeter level={payload.urgency_level} />
 
-      {/* Can It Wait? / Urgency Callout */}
+      {/* Can It Wait? Callout */}
       {payload.can_it_wait_note && (
         <div className="rounded-xl bg-white border border-[#E5E7EB] p-2.5 text-[11px] space-y-0.5">
-          <span className="font-bold text-[#111111] block">
-            Urgency ({payload.urgency_level === "do_now" ? "Needs Attention Now" : payload.urgency_level === "can_wait" ? "Can Wait" : "Verify First"}):
-          </span>
+          <span className="font-bold text-[#111111] block">Can This Wait?</span>
           <span className="text-[#52525B]">{payload.can_it_wait_note}</span>
         </div>
       )}
@@ -93,26 +78,8 @@ export function FairQuoteVerifierCard({
         </div>
       )}
 
-      {/* 2-Step Physical Proof Checklist */}
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#111111]">
-          <ClipboardCheck className="w-3.5 h-3.5 text-[#4F46E5]" />
-          <span>2-Step Physical Proof Checklist</span>
-        </div>
-        <ol className="space-y-1.5">
-          {payload.proof_checklist.map((step, idx) => (
-            <li
-              key={idx}
-              className="rounded-xl bg-white border border-[#E5E7EB] p-2.5 text-[11px] text-[#111111] flex items-start gap-2"
-            >
-              <span className="w-4 h-4 rounded-full bg-[#4F46E5] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
-                {idx + 1}
-              </span>
-              <span>{step}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
+      {/* Interactive 2-Step Proof Checklist */}
+      <InteractiveProofChecklist steps={payload.proof_checklist} />
 
       <p className="text-[11px] text-[#52525B] leading-snug">
         {payload.guidance_reason}

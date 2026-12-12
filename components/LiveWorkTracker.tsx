@@ -5,10 +5,8 @@ import {
   AlertTriangle,
   BellRing,
   CheckCircle2,
-  ClipboardCheck,
-  Clock3,
+  Info,
   Play,
-  Scale,
   ShieldAlert,
   Sparkles,
   Wrench,
@@ -20,6 +18,12 @@ import {
   formatINR,
 } from "@/lib/pricing";
 import { useApp } from "@/components/AppContext";
+import {
+  InteractiveProofChecklist,
+  PriceGaugeBar,
+  UrgencyMeter,
+  VisualVendorComparison,
+} from "@/components/clarity-cards/VisualAuditBlocks";
 import type { BookingRecord } from "@/lib/types";
 
 const STAGES: Array<{
@@ -210,104 +214,60 @@ export function LiveWorkTracker({
             </span>
           </div>
 
-          {/* 1. What is happening & Can it wait? */}
-          <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 space-y-2 text-[11px]">
+          {/* 1. Visual Urgency Meter */}
+          <UrgencyMeter level={alertEval.rateCard.urgency_level} />
+
+          {/* 2. Side-by-Side Visual Issue & Wait Guidance */}
+          <div className="grid grid-cols-1 gap-2">
             {alertEval.rateCard.what_is_happening && (
-              <div>
-                <span className="font-bold text-[#111111] block">
-                  What is happening:
+              <div className="rounded-xl bg-white border border-[#E5E7EB] p-2.5 flex items-start gap-2.5 text-[11px]">
+                <span className="w-6 h-6 rounded-lg bg-[#4F46E5]/10 text-[#4F46E5] flex items-center justify-center shrink-0">
+                  <Info className="w-3.5 h-3.5" />
                 </span>
-                <span className="text-[#52525B]">
-                  {alertEval.rateCard.what_is_happening}
-                </span>
+                <div>
+                  <span className="font-bold text-[#111111] block">
+                    Why This Happens
+                  </span>
+                  <span className="text-[#52525B] leading-snug">
+                    {alertEval.rateCard.what_is_happening}
+                  </span>
+                </div>
               </div>
             )}
-            <div className="pt-1.5 border-t border-[#F5F5F7]">
-              <span className="font-bold text-[#111111] inline-flex items-center gap-1">
-                <Clock3 className="w-3 h-3 text-[#4F46E5]" />
-                Can this wait?
+
+            <div className="rounded-xl bg-white border border-[#E5E7EB] p-2.5 flex items-start gap-2.5 text-[11px]">
+              <span className="w-6 h-6 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-3.5 h-3.5" />
               </span>
-              <p className="text-[#52525B] mt-0.5">
-                {alertEval.rateCard.can_it_wait_note ??
-                  "Ask the technician to complete the physical proof check below before deciding."}
-              </p>
-            </div>
-          </div>
-
-          {/* 2. Deterministic Price Breakdown */}
-          {(() => {
-            const quotedBreak = calculatePriceBreakdown(alert.quotedAmount);
-            const stdBreak = calculatePriceBreakdown(
-              alertEval.rateCard.standard_price
-            );
-            return (
-              <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 space-y-1.5 text-[11px]">
-                <div className="flex justify-between">
-                  <span className="text-[#52525B]">Pro Quoted Extra</span>
-                  <span className="font-bold text-[#111111]">
-                    {formatINR(quotedBreak.base)} (+ GST ={" "}
-                    {formatINR(quotedBreak.allIn)})
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#52525B]">UC Standard Rate Card</span>
-                  <span className="font-semibold text-[#0D9488]">
-                    {formatINR(alertEval.rateCard.min_price)}–
-                    {formatINR(alertEval.rateCard.max_price)} + GST (Typical{" "}
-                    {formatINR(stdBreak.allIn)} all-in)
-                  </span>
-                </div>
-                <p
-                  className={`text-[10px] font-semibold pt-1 ${
-                    alertEval.status === "above_range"
-                      ? "text-amber-800"
-                      : "text-[#0D9488]"
-                  }`}
-                >
-                  {alertEval.flagLabel}
-                </p>
-              </div>
-            );
-          })()}
-
-          {/* 3. Factual Comparison vs Typical Local Vendor */}
-          <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 space-y-1.5 text-[11px]">
-            <div className="flex items-center gap-1.5 font-bold text-[#111111]">
-              <Scale className="w-3.5 h-3.5 text-[#4F46E5]" />
-              <span>UC Rate-Card Protection vs. Typical Local Repair</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <div className="rounded-lg bg-[#F5F5F7] p-2">
-                <p className="font-semibold text-[#4F46E5] text-[10px]">
-                  Urban Company
-                </p>
-                <p className="text-[#111111] mt-0.5">
-                  Fixed rate-card cap, genuine parts &amp; written post-repair
-                  warranty.
-                </p>
-              </div>
-              <div className="rounded-lg bg-[#F5F5F7] p-2">
-                <p className="font-semibold text-[#52525B] text-[10px]">
-                  Typical Local Vendor
-                </p>
-                <p className="text-[#52525B] mt-0.5">{baseline.hidden_risk}</p>
+              <div>
+                <span className="font-bold text-[#111111] block">
+                  Can This Wait?
+                </span>
+                <span className="text-[#52525B] leading-snug">
+                  {alertEval.rateCard.can_it_wait_note ??
+                    "Ask the technician to complete the physical proof check below before deciding."}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* 4. 2-Step Physical Proof Checklist */}
-          <div className="rounded-xl bg-white border border-[#E5E7EB] p-3 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#111111]">
-              <ClipboardCheck className="w-3.5 h-3.5 text-[#4F46E5]" />
-              <span>Ask Pro for This 2-Step Proof First</span>
-            </div>
-            {alertEval.rateCard.proof_checklist.map((step, i) => (
-              <p key={i} className="text-[11px] text-[#52525B] flex gap-1.5">
-                <span className="font-bold text-[#4F46E5]">{i + 1}.</span>
-                <span>{step}</span>
-              </p>
-            ))}
-          </div>
+          {/* 3. Visual Price Gauge & Deterministic GST Breakdown */}
+          <PriceGaugeBar
+            quotedAmount={alert.quotedAmount}
+            minPrice={alertEval.rateCard.min_price}
+            maxPrice={alertEval.rateCard.max_price}
+            standardPrice={alertEval.rateCard.standard_price}
+            rateStatus={alertEval.status}
+            flagLabel={alertEval.flagLabel}
+          />
+
+          {/* 4. Visual UC vs Local Vendor Risk Matrix */}
+          <VisualVendorComparison localRisk={baseline.hidden_risk} />
+
+          {/* 5. Interactive Tap-to-Tick 2-Step Proof Checklist */}
+          <InteractiveProofChecklist
+            steps={alertEval.rateCard.proof_checklist}
+          />
 
           {/* 5. Decision Actions */}
           {alert.status === "pending" ? (
