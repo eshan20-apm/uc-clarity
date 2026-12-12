@@ -37,10 +37,10 @@ export function CartBar({
           </div>
 
           <Link
-            href="/checkout"
+            href="/slots"
             className="inline-flex items-center gap-1 bg-white text-[#111111] px-3.5 py-2 rounded-xl text-xs font-bold hover:bg-zinc-100 active:scale-[0.98] transition shrink-0"
           >
-            <span>Proceed to Pay</span>
+            <span>Select Slot</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </Link>
         </div>

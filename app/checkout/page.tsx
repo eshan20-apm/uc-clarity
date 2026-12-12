@@ -36,21 +36,27 @@ export default function CheckoutPage() {
     hydrated,
     city,
     cart,
+    selectedSlot,
     addToCart,
     decrementCart,
     createSimulatedBooking,
   } = useApp();
 
-  const [selectedSlot, setSelectedSlot] = useState(SLOTS[0]);
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS[0].id);
 
   const { itemCount, baseTotal, gstTotal, allInTotal } =
     calculateCartTotals(cart);
 
+  const chosenSlotLabel = selectedSlot
+    ? `${selectedSlot.dateLabel}, ${selectedSlot.timeLabel}`
+    : SLOTS[0];
+  const chosenProName = selectedSlot?.professionalName ?? "Best Available";
+
   function handleConfirmBooking() {
     const newId = createSimulatedBooking({
-      slotLabel: selectedSlot,
+      slotLabel: chosenSlotLabel,
       paymentMethod,
+      technicianName: chosenProName,
     });
     if (newId) {
       router.push(`/bookings?track=${newId}`);
@@ -90,8 +96,8 @@ export default function CheckoutPage() {
       {/* Header */}
       <div className="flex items-center gap-2.5">
         <Link
-          href="/services"
-          aria-label="Back to Services"
+          href="/slots"
+          aria-label="Back to Slot Selection"
           className="p-2 rounded-full bg-[#F5F5F7] border border-[#E5E7EB] text-[#111111] hover:bg-[#E5E7EB]/60"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -118,27 +124,22 @@ export default function CheckoutPage() {
           </div>
         </div>
 
-        <div className="pt-2 border-t border-[#E5E7EB] space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#111111]">
-            <CalendarClock className="w-3.5 h-3.5 text-[#4F46E5]" />
-            <span>Select Service Slot</span>
+        <div className="pt-2 border-t border-[#E5E7EB] flex items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#111111]">
+              <CalendarClock className="w-3.5 h-3.5 text-[#4F46E5]" />
+              <span>{chosenSlotLabel}</span>
+            </div>
+            <p className="text-[11px] text-[#52525B]">
+              Professional: <strong className="text-[#111111]">{chosenProName}</strong>
+            </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {SLOTS.map((slot) => (
-              <button
-                key={slot}
-                type="button"
-                onClick={() => setSelectedSlot(slot)}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border cursor-pointer transition ${
-                  selectedSlot === slot
-                    ? "bg-[#111111] text-white border-[#111111]"
-                    : "bg-white text-[#111111] border-[#E5E7EB]"
-                }`}
-              >
-                {slot}
-              </button>
-            ))}
-          </div>
+          <Link
+            href="/slots"
+            className="px-2.5 py-1 rounded-lg bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#4F46E5] hover:border-[#4F46E5]/50 shrink-0"
+          >
+            Change
+          </Link>
         </div>
       </section>
 

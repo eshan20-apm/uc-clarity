@@ -9,10 +9,12 @@ import {
   loadCart,
   loadCity,
   loadLastTrace,
+  loadSelectedSlot,
   saveBookings,
   saveCart,
   saveCity,
   saveLastTrace,
+  saveSelectedSlot,
 } from "@/lib/storage";
 import type {
   AgentTrace,
@@ -21,6 +23,7 @@ import type {
   CategoryId,
   City,
   ScreenName,
+  SelectedBookingSlot,
   ToolName,
   WorkTimelineEvent,
 } from "@/lib/types";
@@ -45,10 +48,13 @@ interface AppContextValue {
   addToCart: (serviceId: string) => void;
   decrementCart: (serviceId: string) => void;
   clearCart: () => void;
+  selectedSlot: SelectedBookingSlot | null;
+  setSelectedSlot: (slot: SelectedBookingSlot | null) => void;
   bookings: BookingRecord[];
   createSimulatedBooking: (params: {
     slotLabel: string;
     paymentMethod: string;
+    technicianName?: string;
   }) => string | null;
   advanceBookingWorkStage: (bookingId: string) => void;
   resolveMidJobAlert: (
@@ -97,6 +103,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [city, setCityState] = useState<City>(DEFAULT_CITY);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [selectedSlot, setSelectedSlotState] =
+    useState<SelectedBookingSlot | null>(null);
   const [bookings, setBookings] = useState<BookingRecord[]>(SEED_BOOKINGS);
   const [traceOpen, setTraceOpen] = useState(false); // off by default
   const [lastTrace, setLastTraceState] = useState<AgentTrace | null>(null);
@@ -106,10 +114,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setCityState(loadCity());
     setCart(loadCart());
+    setSelectedSlotState(loadSelectedSlot());
     setBookings(loadBookings());
     setLastTraceState(loadLastTrace());
     setHydrated(true);
   }, []);
+
+  const setSelectedSlot = (slot: SelectedBookingSlot | null) => {
+    setSelectedSlotState(slot);
+    saveSelectedSlot(slot);
+  };
 
   const setCity = (nextCity: City) => {
     setCityState(nextCity);
@@ -152,6 +166,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const createSimulatedBooking = (params: {
     slotLabel: string;
     paymentMethod: string;
+    technicianName?: string;
   }): string | null => {
     if (cart.length === 0) return null;
     const primarySvc = getServiceById(cart[0].serviceId);
@@ -162,6 +177,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         : primarySvc.name;
     const newId = `bk_${Date.now()}`;
     const timeStr = nowTimeLabel();
+    const assignedPro =
+      params.technicianName && params.technicianName !== "Best Available"
+        ? params.technicianName
+        : "Vikram S.";
 
     const newBooking: BookingRecord = {
       id: newId,
@@ -172,7 +191,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       workStage: "assigned",
       slotLabel: params.slotLabel,
       paymentMethod: params.paymentMethod,
-      technicianName: "Vikram S.",
+      technicianName: assignedPro,
       basePricePaid: baseTotal,
       timeline: [
         {
@@ -185,8 +204,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         {
           id: `ev_${Date.now()}_2`,
           timeLabel: timeStr,
-          title: "Pro Vikram S. assigned & en route",
-          detail: "Carrying UC rate-card tools & diagnostic kit. Live updates will appear here.",
+          title: `Pro ${assignedPro} assigned & en route`,
+          detail:
+            "Carrying UC rate-card tools & diagnostic kit. Live updates will appear here.",
           type: "info",
         },
       ],
@@ -199,6 +219,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
     clearCart();
+    setSelectedSlot(null);
     return newId;
   };
 
@@ -359,6 +380,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addToCart,
         decrementCart,
         clearCart,
+        selectedSlot,
+        setSelectedSlot,
         bookings,
         createSimulatedBooking,
         advanceBookingWorkStage,

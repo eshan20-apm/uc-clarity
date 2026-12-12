@@ -103,6 +103,24 @@ export interface BookingRecord {
   lastCheckinNote?: string;
 }
 
+export interface ProfessionalOption {
+  id: string;
+  name: string;
+  isBestAvailable?: boolean;
+  rating: string;
+  experienceLabel: string;
+  categories: CategoryId[];
+  unavailableSlotsByDayIndex: Record<number, string[]>;
+}
+
+export interface SelectedBookingSlot {
+  dayIndex: number;
+  dateLabel: string;
+  timeLabel: string;
+  professionalId: string;
+  professionalName: string;
+}
+
 export interface ClarityStructuredInputs {
   service_id?: string;
   local_quote_amount?: number;

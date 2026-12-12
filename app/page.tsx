@@ -47,6 +47,9 @@ export default function HomePage() {
         </h1>
       </section>
 
+      {/* My Home Care / Rebook Strip at the Top (Max 2 Past Services) */}
+      <HomeCareStrip />
+
       {/* All 9 Core + Native Categories */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -86,9 +89,6 @@ export default function HomePage() {
           })}
         </div>
       </section>
-
-      {/* My Home Care / Rebook Strip (Replaces Generic Promo Banners) */}
-      <HomeCareStrip />
 
       {/* Quiet Trust Strip */}
       <section className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 flex items-start gap-3">

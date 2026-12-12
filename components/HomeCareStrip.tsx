@@ -8,7 +8,9 @@ export function HomeCareStrip() {
   const { bookings, openClarity } = useApp();
   const [previewActive, setPreviewActive] = useState(true);
 
-  const completedBookings = bookings.filter((b) => b.status === "completed");
+  const completedBookings = bookings
+    .filter((b) => b.status === "completed")
+    .slice(0, 2);
 
   return (
     <section className="space-y-3">

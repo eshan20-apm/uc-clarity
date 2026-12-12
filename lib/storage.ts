@@ -1,13 +1,20 @@
 "use client";
 
 import { DEFAULT_CITY, SEED_BOOKINGS } from "@/lib/seed";
-import type { AgentTrace, BookingRecord, CartItem, City } from "@/lib/types";
+import type {
+  AgentTrace,
+  BookingRecord,
+  CartItem,
+  City,
+  SelectedBookingSlot,
+} from "@/lib/types";
 
 const STORAGE_KEYS = {
   CITY: "uc_clarity_city_v1",
   CART: "uc_clarity_cart_v1",
   BOOKINGS: "uc_clarity_bookings_v1",
   LAST_TRACE: "uc_clarity_last_trace_v1",
+  SELECTED_SLOT: "uc_clarity_selected_slot_v1",
 };
 
 export function loadCity(): City {
@@ -76,4 +83,24 @@ export function saveLastTrace(trace: AgentTrace | null): void {
     return;
   }
   window.localStorage.setItem(STORAGE_KEYS.LAST_TRACE, JSON.stringify(trace));
+}
+
+export function loadSelectedSlot(): SelectedBookingSlot | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.SELECTED_SLOT);
+    if (!raw) return null;
+    return JSON.parse(raw) as SelectedBookingSlot;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSelectedSlot(slot: SelectedBookingSlot | null): void {
+  if (typeof window === "undefined") return;
+  if (!slot) {
+    window.localStorage.removeItem(STORAGE_KEYS.SELECTED_SLOT);
+    return;
+  }
+  window.localStorage.setItem(STORAGE_KEYS.SELECTED_SLOT, JSON.stringify(slot));
 }
