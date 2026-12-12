@@ -14,6 +14,7 @@ export type CategoryId =
 export type ScreenName = "home" | "services" | "bookings";
 
 export type ToolName =
+  | "respond_and_qualify"
   | "compare_local_quote"
   | "simulate_all_in_bill"
   | "verify_onsite_quote"
@@ -142,14 +143,59 @@ export interface ClarityStructuredInputs {
   human_confirmed_issue?: boolean | null;
 }
 
+export interface ChatHistoryTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface MediaAttachment {
+  kind: "image" | "video_frame";
+  mimeType: string;
+  dataUrl: string;
+  label?: string;
+}
+
+export interface BookingContextSummary {
+  id: string;
+  title: string;
+  serviceId: string;
+  category: CategoryId;
+  status: "on_site" | "completed";
+  completedDaysAgo?: number;
+  technicianName?: string;
+}
+
 export interface ClarityAgentRequest {
   current_screen: ScreenName;
   active_category: CategoryId;
   city: City;
   user_message: string;
+  messages?: ChatHistoryTurn[];
+  bookings_context?: BookingContextSummary[];
+  media_attachments?: MediaAttachment[];
   active_tool_hint?: ToolName;
   structured_inputs?: ClarityStructuredInputs;
   optional_image_base64?: string | null;
+}
+
+export interface ConversationalAssistantPayload {
+  kind: "respond_and_qualify";
+  visual_condition: "clean" | "mild_surface" | "needs_attention" | "not_applicable";
+  visual_assessment: string | null;
+  past_service_context: string | null;
+  service_required: boolean;
+  requires_human_confirmation: boolean;
+  qualifying_questions: string[];
+  free_upkeep_tip: string | null;
+  recommended_service: {
+    service_id: string;
+    name: string;
+    category: CategoryId;
+    base_price: number;
+    gst_amount: number;
+    all_in_total: number;
+    duration_mins: number;
+  } | null;
 }
 
 export interface QuoteComparatorPayload {
@@ -226,6 +272,7 @@ export interface HomeCareCheckinPayload {
 }
 
 export type ClarityCardPayload =
+  | ConversationalAssistantPayload
   | QuoteComparatorPayload
   | BillSimulatorPayload
   | FairQuoteVerifierPayload

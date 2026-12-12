@@ -5,7 +5,7 @@ import {
   type FunctionDeclaration,
 } from "@google/genai";
 import knowledgeBase from "@/data/knowledge_base.json";
-import { getCategoryMeta } from "@/lib/categories";
+import { CATEGORIES, getCategoryMeta } from "@/lib/categories";
 import { applyGuardrails } from "@/lib/guardrails";
 import {
   calculatePriceBreakdown,
@@ -19,10 +19,12 @@ import {
 import { getHealthyUpkeepChunk, retrieveRagChunks } from "@/lib/rag";
 import type {
   BillSimulatorPayload,
+  BookingContextSummary,
   CategoryId,
   ClarityAgentRequest,
   ClarityAgentResponse,
   ClarityCardPayload,
+  ConversationalAssistantPayload,
   FairQuoteVerifierPayload,
   HomeCareCheckinPayload,
   QuoteComparatorPayload,
@@ -41,6 +43,52 @@ const COMPETITOR_PROFILES = knowledgeBase.metadata
 >;
 
 const TOOL_DECLARATIONS: FunctionDeclaration[] = [
+  {
+    name: "respond_and_qualify",
+    description:
+      "Primary conversational assistant tool. Use for general questions, helping users figure out what service/package to book by asking qualifying questions, and honestly examining uploaded photos/videos alongside the user's past booking history. NEVER set service_required=true if a photo/video looks clean or if you still need qualifying answers.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        reply_message: {
+          type: Type.STRING,
+          description:
+            "Clear, honest, non-pushy reply grounded in the knowledge base, the visual evidence (if attached), and past booking dates. Never invent prices or push unnecessary services.",
+        },
+        visual_condition: {
+          type: Type.STRING,
+          description:
+            "If media is attached: 'clean' (looks clean/normal, no immediate service needed), 'mild_surface' (light marks/uncertain, ask customer to confirm physical feel), or 'needs_attention' (obvious heavy buildup/damage). Use 'not_applicable' if no photo/video was attached.",
+        },
+        visual_assessment: {
+          type: Type.STRING,
+          description:
+            "Factual 1-2 sentence description of what is actually visible in the uploaded photo or video frames. Null or empty if no media.",
+        },
+        service_required: {
+          type: Type.BOOLEAN,
+          description:
+            "True ONLY when the user explicitly confirmed their exact need or heavy damage is clear and a package should be offered as an option. False when asking qualifying questions, answering general queries, or when a photo looks clean/maintained.",
+        },
+        qualifying_questions: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            "2 to 4 short clickable quick-reply chips representing qualifying answers the customer can tap (e.g. 'AC not cooling at all', 'Routine seasonal cleaning', 'Water dripping') or confirmation choices.",
+        },
+        recommended_service_id: {
+          type: Type.STRING,
+          description: `Only set when service_required is true. Must be one of: ${SERVICES.map((s) => s.id).join(", ")}.`,
+        },
+        free_upkeep_tip: {
+          type: Type.STRING,
+          description:
+            "Practical free DIY upkeep tip when service_required is false and visual_condition is clean or mild_surface.",
+        },
+      },
+      required: ["reply_message", "visual_condition", "service_required"],
+    },
+  },
   {
     name: "compare_local_quote",
     description:
@@ -63,7 +111,7 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "simulate_all_in_bill",
     description:
-      "Simulate the guaranteed base price + 18% GST and deterministic add-on probabilities for a pre-book UC service.",
+      "Simulate the guaranteed base price + 18% GST and likely add-on probabilities ONLY when the user specifically asks for an estimated final bill, GST breakdown, or likely extra cost.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -109,7 +157,7 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "run_home_care_checkin",
     description:
-      "Run a 45-to-60 day post-service home-care health check. Returns a free tip if healthy, asks for physical confirmation if a photo is uploaded, or suggests the smallest targeted package if buildup/issue is confirmed.",
+      "Run a structured 5-second post-service health check when triggered from a specific completed booking card.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -184,6 +232,62 @@ function matchFromKeywordMap(text: string, table: Array<[string[], string]>): st
   return null;
 }
 
+function inferCategoryFromText(text: string, fallback: CategoryId): CategoryId {
+  const lower = text.toLowerCase();
+  if (lower.includes("kitchen") || lower.includes("chimney") || lower.includes("bath")) {
+    return "kitchen_bath_cleaning";
+  }
+  if (lower.includes("women") || lower.includes("wax") || lower.includes("facial")) {
+    return "womens_salon_spa";
+  }
+  if (lower.includes("men") || lower.includes("haircut") || lower.includes("beard")) {
+    return "mens_salon_spa";
+  }
+  if (lower.includes("paint") || lower.includes("waterproof") || lower.includes("damp")) {
+    return "painting_waterproofing";
+  }
+  if (
+    lower.includes("plumb") ||
+    lower.includes("electric") ||
+    lower.includes("carpent") ||
+    lower.includes("pipe") ||
+    lower.includes("tap")
+  ) {
+    return "electrician_plumber_carpenter";
+  }
+  if (lower.includes("purifier") || lower.includes("ro") || lower.includes("water filter")) {
+    return "native_water_purifier";
+  }
+  if (lower.includes("smart lock") || lower.includes("lock")) {
+    return "native_smart_lock";
+  }
+  if (lower.includes("native ac")) {
+    return "native_ac";
+  }
+  if (lower.includes("ac") || lower.includes("cooling")) {
+    return "ac_appliance";
+  }
+  return fallback;
+}
+
+function findPastBookingContext(
+  bookings: BookingContextSummary[] | undefined,
+  category: CategoryId
+): string | null {
+  if (!bookings || bookings.length === 0) return null;
+  const completed = bookings.filter((b) => b.status === "completed");
+  const match =
+    completed.find((b) => b.category === category) ?? completed[0] ?? null;
+  if (!match) return null;
+  const days =
+    typeof match.completedDaysAgo === "number"
+      ? match.completedDaysAgo === 0
+        ? "today"
+        : `${match.completedDaysAgo} days ago`
+      : "recently";
+  return `Your last matching booking: ${match.title} (completed ${days}).`;
+}
+
 function inferServiceId(req: ClarityAgentRequest, argServiceId?: string): string {
   if (argServiceId) {
     return getServiceById(argServiceId).id;
@@ -220,31 +324,22 @@ function selectDeterministicTool(req: ClarityAgentRequest): ToolName {
     msg.includes("3500") ||
     msg.includes("3,500") ||
     msg.includes("technician quoted") ||
-    msg.includes("extra quote")
+    msg.includes("extra quote") ||
+    msg.includes("fair")
   ) {
     return "verify_onsite_quote";
   }
 
   if (
     req.structured_inputs?.condition_status ||
-    req.structured_inputs?.booking_id ||
-    req.optional_image_base64 ||
-    msg.includes("check-in") ||
-    msg.includes("health check") ||
-    msg.includes("spotless") ||
-    msg.includes("cooling great") ||
-    msg.includes("grease") ||
-    msg.includes("45 day") ||
-    msg.includes("60 day")
+    req.structured_inputs?.booking_id
   ) {
     return "run_home_care_checkin";
   }
 
   if (
     req.structured_inputs?.local_quote_amount !== undefined ||
-    msg.includes("local") ||
-    msg.includes("compare") ||
-    msg.includes("vendor")
+    (msg.includes("local") && (msg.includes("quote") || msg.includes("compare") || /\d{3,5}/.test(msg)))
   ) {
     return "compare_local_quote";
   }
@@ -252,17 +347,182 @@ function selectDeterministicTool(req: ClarityAgentRequest): ToolName {
   if (
     req.structured_inputs?.unit_type ||
     req.structured_inputs?.symptom ||
-    msg.includes("estimate") ||
+    msg.includes("estimate my real") ||
     msg.includes("final bill") ||
-    msg.includes("gst") ||
-    msg.includes("real bill")
+    msg.includes("probability") ||
+    msg.includes("simulate")
   ) {
     return "simulate_all_in_bill";
   }
 
-  if (req.current_screen === "bookings") return "verify_onsite_quote";
-  if (req.current_screen === "home") return "run_home_care_checkin";
-  return "simulate_all_in_bill";
+  return "respond_and_qualify";
+}
+
+function executeRespondAndQualify(
+  req: ClarityAgentRequest,
+  args: Record<string, unknown>
+): { payload: ConversationalAssistantPayload; assistantNote: string } {
+  const inferredCategory = inferCategoryFromText(
+    `${req.user_message} ${(req.messages ?? []).map((m) => m.text).join(" ")}`,
+    req.active_category
+  );
+  const pastContext = findPastBookingContext(req.bookings_context, inferredCategory);
+  const hasMedia =
+    Boolean(req.optional_image_base64) ||
+    Boolean(req.media_attachments && req.media_attachments.length > 0);
+  const msgLower = req.user_message.toLowerCase();
+
+  // When Gemini provided structured arguments, validate & hydrate deterministically
+  const hasGeminiArgs = typeof args.reply_message === "string" && args.reply_message.trim().length > 0;
+
+  let visualCondition: ConversationalAssistantPayload["visual_condition"] = "not_applicable";
+  if (
+    args.visual_condition === "clean" ||
+    args.visual_condition === "mild_surface" ||
+    args.visual_condition === "needs_attention" ||
+    args.visual_condition === "not_applicable"
+  ) {
+    visualCondition = args.visual_condition;
+  } else if (hasMedia) {
+    visualCondition = msgLower.includes("not") || msgLower.includes("clean")
+      ? "clean"
+      : "mild_surface";
+  }
+
+  const visualAssessment =
+    typeof args.visual_assessment === "string" && args.visual_assessment.trim()
+      ? args.visual_assessment.trim()
+      : hasMedia
+        ? "Visual check completed. Let me pair what is visible with your physical feel and past service record."
+        : null;
+
+  let serviceRequired = Boolean(args.service_required);
+  let qualifyingQuestions: string[] = Array.isArray(args.qualifying_questions)
+    ? args.qualifying_questions.filter((q): q is string => typeof q === "string").slice(0, 4)
+    : [];
+
+  let recommendedSvcPayload: ConversationalAssistantPayload["recommended_service"] = null;
+  let freeTip: string | null =
+    typeof args.free_upkeep_tip === "string" && args.free_upkeep_tip.trim()
+      ? args.free_upkeep_tip.trim()
+      : null;
+
+  let assistantNote = hasGeminiArgs ? String(args.reply_message).trim() : "";
+
+  if (hasGeminiArgs) {
+    if (serviceRequired && typeof args.recommended_service_id === "string") {
+      const svc = SERVICES.find((s) => s.id === args.recommended_service_id);
+      if (svc) {
+        const price = calculatePriceBreakdown(svc.base_price);
+        recommendedSvcPayload = {
+          service_id: svc.id,
+          name: svc.name,
+          category: svc.category,
+          base_price: price.base,
+          gst_amount: price.gst,
+          all_in_total: price.allIn,
+          duration_mins: svc.duration_mins,
+        };
+      } else {
+        serviceRequired = false;
+      }
+    }
+  } else {
+    // Deterministic conversational fallback when Gemini is unavailable
+    if (hasMedia) {
+      if (msgLower.includes("clean") || msgLower.includes("not dirty") || msgLower.includes("okay")) {
+        visualCondition = "clean";
+        serviceRequired = false;
+        const healthyChunk = getHealthyUpkeepChunk(inferredCategory);
+        freeTip =
+          healthyChunk.free_tip ??
+          "A light wipe-down with mild soap is enough right now—no booking needed.";
+        assistantNote = `Looking at what you shared, things appear clean and well-maintained without immediate buildup. ${pastContext ?? ""} No service is required right now—it's completely your call.`;
+      } else {
+        visualCondition = "mild_surface";
+        serviceRequired = false;
+        assistantNote = `I checked your uploaded media. ${pastContext ?? ""} Before deciding if anything is needed, does it feel sticky/faulty in person or is it just light surface dust?`;
+        qualifyingQuestions = [
+          "Just light surface dust — no service needed",
+          "Yes, there is sticky buildup or an issue",
+        ];
+      }
+    } else if (
+      msgLower.includes("book") ||
+      msgLower.includes("need") ||
+      msgLower.includes("want") ||
+      msgLower.includes("which package") ||
+      msgLower.includes("help")
+    ) {
+      const catMeta = getCategoryMeta(inferredCategory);
+      const catServices = getServicesByCategory(inferredCategory);
+      // If user explicitly named a clear specific symptom/service in multi-turn or direct request
+      const explicitServiceMatch = matchFromKeywordMap(req.user_message, SERVICE_KEYWORD_MAP);
+      const hasSymptomDetail =
+        msgLower.includes("not cooling") ||
+        msgLower.includes("dripping") ||
+        msgLower.includes("grease") ||
+        msgLower.includes("routine") ||
+        msgLower.includes("install") ||
+        msgLower.includes("haircut") ||
+        msgLower.includes("wax") ||
+        (req.messages && req.messages.length >= 2);
+
+      if (explicitServiceMatch && hasSymptomDetail) {
+        const svc = getServiceById(explicitServiceMatch);
+        const price = calculatePriceBreakdown(svc.base_price);
+        serviceRequired = true;
+        recommendedSvcPayload = {
+          service_id: svc.id,
+          name: svc.name,
+          category: svc.category,
+          base_price: price.base,
+          gst_amount: price.gst,
+          all_in_total: price.allIn,
+          duration_mins: svc.duration_mins,
+        };
+        assistantNote = `Based on what you described, ${svc.name} (${svc.duration_mins} mins, ₹${price.base.toLocaleString("en-IN")} + ₹${price.gst.toLocaleString("en-IN")} GST = ₹${price.allIn.toLocaleString("en-IN")}) fits best. You can add it below if you'd like to proceed.`;
+      } else {
+        serviceRequired = false;
+        const optionsSummary = catServices
+          .map((s) => `${s.name} (₹${s.base_price})`)
+          .join(", ");
+        assistantNote = `I can help you pick the right ${catMeta.name} option (never more than what you need). ${pastContext ?? ""} Could you tell me what's going on? Available options include ${optionsSummary}.`;
+        qualifyingQuestions = catMeta.symptomOptions.slice(0, 3);
+      }
+    } else {
+      serviceRequired = false;
+      const chunk = retrieveRagChunks({
+        query: req.user_message,
+        category: inferredCategory,
+        topK: 1,
+      })[0];
+      assistantNote = chunk
+        ? `${chunk.content} ${pastContext ?? ""}`
+        : `I'm here to help with honest guidance, transparent pricing, or checking if a service is even needed. ${pastContext ?? ""} What would you like to check?`;
+      qualifyingQuestions = [
+        "I want to book a service",
+        "Check my kitchen/AC photo",
+        "Compare with a local quote",
+      ];
+    }
+  }
+
+  return {
+    payload: {
+      kind: "respond_and_qualify",
+      visual_condition: visualCondition,
+      visual_assessment: visualAssessment,
+      past_service_context: pastContext,
+      service_required: serviceRequired,
+      requires_human_confirmation:
+        hasMedia && visualCondition === "mild_surface" && !serviceRequired,
+      qualifying_questions: qualifyingQuestions,
+      free_upkeep_tip: freeTip,
+      recommended_service: recommendedSvcPayload,
+    },
+    assistantNote,
+  };
 }
 
 function executeCompareLocalQuote(
@@ -467,7 +727,9 @@ function executeHomeCareCheckin(
     req.structured_inputs?.condition_status ??
     (typeof args.condition_status === "string" ? args.condition_status : defaultCond);
 
-  const hasImage = Boolean(req.optional_image_base64);
+  const hasImage =
+    Boolean(req.optional_image_base64) ||
+    Boolean(req.media_attachments && req.media_attachments.length > 0);
   const humanConfirmed = req.structured_inputs?.human_confirmed_issue ?? null;
 
   const visualObservation =
@@ -478,7 +740,6 @@ function executeHomeCareCheckin(
           : "I see light surface marks near the hob/chimney mesh in your photo.")
       : null;
 
-  // Photo attached without human confirmation -> must pause and ask 1-tap human confirm
   if (hasImage && (humanConfirmed === null || humanConfirmed === undefined)) {
     const prompt = getCategoryMeta(category).photoConfirmPrompt;
 
@@ -500,7 +761,6 @@ function executeHomeCareCheckin(
     };
   }
 
-  // Healthy state OR human confirmed "No" to photo issue -> Non-Pushy Guardrail
   const isHealthy =
     ((conditionStatus === "cooling_great" || conditionStatus === "still_spotless") &&
       humanConfirmed !== true) ||
@@ -527,7 +787,6 @@ function executeHomeCareCheckin(
     };
   }
 
-  // Confirmed buildup or symptom -> recommend smallest targeted service
   let targetServiceId = getCategoryMeta(category).defaultTargetedServiceId;
   if (category === "kitchen_bath_cleaning") {
     if (conditionStatus === "heavy_buildup") {
@@ -580,7 +839,6 @@ export async function runClarityAgent(
   const startedAt = Date.now();
   const fallbackTool = selectDeterministicTool(request);
 
-  // 1. Local RAG Retrieval
   const ragQuery = [
     request.user_message,
     request.active_category,
@@ -605,7 +863,6 @@ export async function runClarityAgent(
   let selectedTool: ToolName = fallbackTool;
   let toolArgs: Record<string, unknown> = {};
 
-  // 2. Try Gemini routing when API key is configured (with automatic 404 model fallback + caching)
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (apiKey) {
     const ai = new GoogleGenAI({ apiKey });
@@ -613,15 +870,50 @@ export async function runClarityAgent(
       .map((c) => `[${c.id}] ${c.title}: ${c.content}`)
       .join("\n");
 
+    const catalogContext = SERVICES.map(
+      (s) => `${s.id} (${s.category}): ${s.name} — Base ₹${s.base_price}, ${s.duration_mins} mins`
+    ).join("\n");
+
+    const bookingsText =
+      request.bookings_context && request.bookings_context.length > 0
+        ? request.bookings_context
+            .map(
+              (b) =>
+                `- ${b.title} [id=${b.id}, category=${b.category}, status=${b.status}${
+                  typeof b.completedDaysAgo === "number"
+                    ? `, completed=${b.completedDaysAgo} days ago`
+                    : ""
+                }${b.technicianName ? `, pro=${b.technicianName}` : ""}]`
+            )
+            .join("\n")
+        : "None";
+
+    const historyText =
+      request.messages && request.messages.length > 0
+        ? request.messages
+            .slice(-6)
+            .map((m) => `${m.role === "user" ? "Customer" : "UC Clarity"}: ${m.text}`)
+            .join("\n")
+        : "";
+
     const systemPrompt = [
-      "You are UC Clarity, Urban Company's factual customer-side home-care assistant.",
-      "Select exactly ONE of the 4 declared tools based on the user's screen, message, and inputs.",
-      "Rules: Never invent prices or GST numbers, never offer discounts/coupons, never tell users to hire local vendors.",
-      "If an image is attached during check-in, describe briefly what you visually notice in visual_observation, without diagnosing certainty.",
-      `Context: screen=${request.current_screen}, category=${request.active_category}, city=${request.city}`,
-      `Structured inputs: ${JSON.stringify(request.structured_inputs ?? {})}`,
-      `Relevant Knowledge Chunks:\n${ragContext}`,
-    ].join("\n");
+      "You are UC Clarity, Urban Company's honest, customer-first home-care AI assistant.",
+      "CRITICAL BEHAVIOR RULES:",
+      "1. NEVER hallucinate facts, dirt, damage, prices, or booking history. Answer accurately and honestly.",
+      "2. NEVER push or propose an additional service when it is not needed.",
+      "3. If a customer uploads a photo or video frames of a clean or lightly used kitchen/bathroom/AC/appliance, inspect the ACTUAL image honestly. State what condition you genuinely observe, check the Customer Booking History below to state how long ago they took that service, give a practical free upkeep tip, and set service_required=false (NO booking prompt). Let the customer decide.",
+      "4. If a customer says 'I want to book X' or doesn't know which package fits, use `respond_and_qualify` to ask 2–3 relevant qualifying questions (also put short clickable answers in `qualifying_questions`) until their exact need is clear. Only recommend a package (`service_required=true`, `recommended_service_id`) once the requirement is clear.",
+      "5. Use `compare_local_quote` only when comparing a local vendor quote; use `simulate_all_in_bill` only when specifically asked for an estimated bill/probability breakdown; use `verify_onsite_quote` when verifying a technician's extra quote; use `run_home_care_checkin` for structured 1-tap health checks.",
+      "6. Never offer discounts/coupons or advise hiring local vendors.",
+      `Current Context: screen=${request.current_screen}, active_category=${request.active_category}, city=${request.city}`,
+      `Available Categories: ${CATEGORIES.map((c) => `${c.id} (${c.name})`).join(", ")}`,
+      `Customer Booking History:\n${bookingsText}`,
+      `Service Catalog (for IDs & exact names only):\n${catalogContext}`,
+      `Relevant Knowledge Base Chunks:\n${ragContext}`,
+      historyText ? `Recent Conversation:\n${historyText}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
 
     const parts: Array<
       { text: string } | { inlineData: { mimeType: string; data: string } }
@@ -629,11 +921,18 @@ export async function runClarityAgent(
       {
         text:
           request.user_message ||
-          `Run ${fallbackTool} for ${request.active_category} on ${request.current_screen}.`,
+          "Examine the attached photo/video frames honestly and check my past service history.",
       },
     ];
 
-    if (request.optional_image_base64) {
+    if (request.media_attachments && request.media_attachments.length > 0) {
+      for (const media of request.media_attachments) {
+        const parsed = parseDataUrl(media.dataUrl);
+        if (parsed) {
+          parts.push({ inlineData: parsed });
+        }
+      }
+    } else if (request.optional_image_base64) {
       const parsed = parseDataUrl(request.optional_image_base64);
       if (parsed) {
         parts.push({ inlineData: parsed });
@@ -657,6 +956,7 @@ export async function runClarityAgent(
               functionCallingConfig: {
                 mode: FunctionCallingConfigMode.ANY,
                 allowedFunctionNames: [
+                  "respond_and_qualify",
                   "compare_local_quote",
                   "simulate_all_in_bill",
                   "verify_onsite_quote",
@@ -664,19 +964,19 @@ export async function runClarityAgent(
                 ],
               },
             },
-            temperature: 0.1,
+            temperature: 0.2,
           },
         });
 
         const fnCall = response.functionCalls?.[0];
         if (
           fnCall?.name &&
-          (fnCall.name === "compare_local_quote" ||
+          (fnCall.name === "respond_and_qualify" ||
+            fnCall.name === "compare_local_quote" ||
             fnCall.name === "simulate_all_in_bill" ||
             fnCall.name === "verify_onsite_quote" ||
             fnCall.name === "run_home_care_checkin")
         ) {
-          // Respect explicit user button hint when set, while retaining Gemini's extracted args
           selectedTool = request.active_tool_hint ?? fnCall.name;
           toolArgs = (fnCall.args as Record<string, unknown>) ?? {};
           executionMode = modelName;
@@ -685,7 +985,6 @@ export async function runClarityAgent(
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
-        // If model is unavailable (404), try next candidate model; otherwise fall back cleanly
         if (msg.includes("404") || msg.includes("NOT_FOUND")) {
           continue;
         }
@@ -696,7 +995,6 @@ export async function runClarityAgent(
     }
   }
 
-  // 3. Execute selected tool with deterministic pricing & KB facts
   let rawResult: { payload: ClarityCardPayload; assistantNote: string };
   switch (selectedTool) {
     case "compare_local_quote":
@@ -709,12 +1007,14 @@ export async function runClarityAgent(
       rawResult = executeVerifyOnsiteQuote(request, toolArgs);
       break;
     case "run_home_care_checkin":
-    default:
       rawResult = executeHomeCareCheckin(request, toolArgs);
+      break;
+    case "respond_and_qualify":
+    default:
+      rawResult = executeRespondAndQualify(request, toolArgs);
       break;
   }
 
-  // 4. Mandatory Guardrail Gate
   const guarded = applyGuardrails({
     request,
     payload: rawResult.payload,

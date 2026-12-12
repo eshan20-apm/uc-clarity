@@ -83,13 +83,29 @@ export function applyGuardrails(params: {
         all_in_total: breakdown.allIn,
       };
     }
+  } else if (payload.kind === "respond_and_qualify") {
+    if (payload.recommended_service) {
+      const svc = getServiceById(payload.recommended_service.service_id);
+      const breakdown = calculatePriceBreakdown(svc.base_price);
+      payload.recommended_service = {
+        service_id: svc.id,
+        name: svc.name,
+        category: svc.category,
+        base_price: breakdown.base,
+        gst_amount: breakdown.gst,
+        all_in_total: breakdown.allIn,
+        duration_mins: svc.duration_mins,
+      };
+    }
   } else {
     zeroHallucinatedPrices = false;
   }
 
   // 2. Mandatory Photo Anti-Hallucination Guardrail
   const photoHumanConfirm = true;
-  const hasImage = Boolean(request.optional_image_base64);
+  const hasImage =
+    Boolean(request.optional_image_base64) ||
+    Boolean(request.media_attachments && request.media_attachments.length > 0);
   const humanConfirmed = request.structured_inputs?.human_confirmed_issue;
 
   if (hasImage && (humanConfirmed === null || humanConfirmed === undefined)) {
@@ -109,6 +125,24 @@ export function applyGuardrails(params: {
       ).photoConfirmPrompt;
       assistantNote =
         "Photo attached: Please confirm what you feel/observe in person before I finalize the service estimate.";
+    } else if (payload.kind === "respond_and_qualify") {
+      if (payload.visual_condition === "clean") {
+        // Clean photo/video -> honestly report no service required, zero booking push!
+        payload.service_required = false;
+        payload.recommended_service = null;
+        payload.requires_human_confirmation = false;
+      } else if (payload.visual_condition === "mild_surface" || payload.service_required) {
+        // Uncertain or visual-only issue -> never book/recommend directly without customer confirmation
+        payload.requires_human_confirmation = true;
+        payload.recommended_service = null;
+        payload.service_required = false;
+        if (payload.qualifying_questions.length === 0) {
+          payload.qualifying_questions = [
+            "Yes, there is sticky buildup / active issue — suggest a package",
+            "Looks okay in person — no service needed right now",
+          ];
+        }
+      }
     }
   } else if (payload.kind === "run_home_care_checkin" && hasImage && humanConfirmed === false) {
     // User tapped "No" on physical confirmation -> treat as healthy, non-pushy
@@ -140,6 +174,12 @@ export function applyGuardrails(params: {
           "Everything looks healthy. Keep up light monthly wiping—no paid visit needed yet.";
       }
       nonPushyCheck = payload.recommended_service === null;
+    }
+  } else if (payload.kind === "respond_and_qualify") {
+    if (payload.visual_condition === "clean" || !payload.service_required) {
+      payload.service_required = false;
+      payload.recommended_service = null;
+      nonPushyCheck = true;
     }
   }
 

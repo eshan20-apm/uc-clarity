@@ -1,18 +1,23 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   X,
   Sparkles,
   Mic,
   MicOff,
   Camera,
+  Video,
   Send,
   Loader2,
   Trash2,
+  CheckCircle2,
+  Clock,
+  ArrowRight,
+  Eye,
 } from "lucide-react";
-import { getCategoryMeta } from "@/lib/categories";
-import { getServicesByCategory, RATE_CARDS, SERVICES } from "@/lib/pricing";
+import { RATE_CARDS, formatINR } from "@/lib/pricing";
 import { useApp } from "@/components/AppContext";
 import { QuoteComparatorCard } from "@/components/clarity-cards/QuoteComparatorCard";
 import { BillSimulatorCard } from "@/components/clarity-cards/BillSimulatorCard";
@@ -22,7 +27,11 @@ import type {
   CategoryId,
   ClarityAgentRequest,
   ClarityAgentResponse,
+  ClarityCardPayload,
   ClarityStructuredInputs,
+  ConversationalAssistantPayload,
+  MediaAttachment,
+  ScreenName,
   ToolName,
 } from "@/lib/types";
 
@@ -51,7 +60,16 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
-async function compressImageToDataUrl(file: File): Promise<string> {
+interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  mediaLabels?: string[];
+  mediaPreviews?: string[];
+  cardPayload?: ClarityCardPayload;
+}
+
+async function compressImageToAttachment(file: File): Promise<MediaAttachment> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Failed to read file"));
@@ -59,18 +77,22 @@ async function compressImageToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error("Invalid image"));
       img.onload = () => {
-        const maxDim = 720;
+        const maxDim = 768;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(String(reader.result));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        const dataUrl = ctx
+          ? (ctx.drawImage(img, 0, 0, canvas.width, canvas.height),
+            canvas.toDataURL("image/jpeg", 0.78))
+          : String(reader.result);
+        resolve({
+          kind: "image",
+          mimeType: "image/jpeg",
+          dataUrl,
+          label: file.name,
+        });
       };
       img.src = String(reader.result);
     };
@@ -78,114 +100,352 @@ async function compressImageToDataUrl(file: File): Promise<string> {
   });
 }
 
+async function extractVideoFrames(file: File): Promise<MediaAttachment[]> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+
+    const cleanup = () => URL.revokeObjectURL(url);
+
+    video.onerror = () => {
+      cleanup();
+      reject(new Error("Could not decode video"));
+    };
+
+    video.onloadedmetadata = async () => {
+      try {
+        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+        const fractions = duration > 1 ? [0.15, 0.5, 0.85] : [0.2];
+        const frames: MediaAttachment[] = [];
+
+        for (const frac of fractions) {
+          await new Promise<void>((resSeek) => {
+            const onSeeked = () => {
+              video.removeEventListener("seeked", onSeeked);
+              const maxDim = 640;
+              const vw = video.videoWidth || 640;
+              const vh = video.videoHeight || 360;
+              const scale = Math.min(1, maxDim / Math.max(vw, vh));
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.round(vw * scale);
+              canvas.height = Math.round(vh * scale);
+              const ctx = canvas.getContext("2d");
+              if (ctx) {
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                frames.push({
+                  kind: "video_frame",
+                  mimeType: "image/jpeg",
+                  dataUrl: canvas.toDataURL("image/jpeg", 0.72),
+                  label: `${file.name} (${Math.round(frac * 100)}%)`,
+                });
+              }
+              resSeek();
+            };
+            video.addEventListener("seeked", onSeeked);
+            video.currentTime = Math.min(duration - 0.05, Math.max(0, duration * frac));
+          });
+        }
+
+        cleanup();
+        resolve(frames);
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    };
+
+    video.src = url;
+  });
+}
+
+function getStarterChips(screen: ScreenName): string[] {
+  if (screen === "bookings") {
+    return [
+      "Technician quoted extra — is it fair?",
+      "Run a 5-second home care check",
+      "I want to book another service",
+    ];
+  }
+  if (screen === "services") {
+    return [
+      "Help me pick the right package",
+      "Local guy quoted ₹500 for AC service",
+      "Estimate my real final bill",
+    ];
+  }
+  return [
+    "I want to book a service",
+    "Check my kitchen/AC photo or video",
+    "Compare UC with a local quote",
+  ];
+}
+
+function ConversationalCard({
+  payload,
+  onSelectQuickReply,
+  onAddAndSelectSlot,
+  onViewInServices,
+}: {
+  payload: ConversationalAssistantPayload;
+  onSelectQuickReply: (text: string) => void;
+  onAddAndSelectSlot: (serviceId: string) => void;
+  onViewInServices: (category: CategoryId, serviceId: string) => void;
+}) {
+  return (
+    <div className="space-y-2.5">
+      {/* Past Service Record from Booking DB */}
+      {payload.past_service_context && (
+        <div className="rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] px-3 py-2 text-[11px] text-[#52525B] flex items-center gap-1.5">
+          <Clock className="w-3.5 h-3.5 text-[#4F46E5] shrink-0" />
+          <span>{payload.past_service_context}</span>
+        </div>
+      )}
+
+      {/* Honest Visual Condition Assessment */}
+      {payload.visual_assessment && (
+        <div
+          className={`rounded-xl border p-3 space-y-1.5 text-[11px] ${
+            payload.visual_condition === "clean"
+              ? "bg-[#0D9488]/10 border-[#0D9488]/30"
+              : "bg-[#F5F5F7] border-[#E5E7EB]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 font-bold text-[#111111]">
+              <Eye className="w-3.5 h-3.5 text-[#4F46E5]" />
+              <span>Visual Inspection</span>
+            </span>
+            {payload.visual_condition === "clean" && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0D9488]">
+                <CheckCircle2 className="w-3 h-3" />
+                Looks Clean · No Service Needed
+              </span>
+            )}
+          </div>
+          <p className="text-[#111111] leading-snug">
+            {payload.visual_assessment}
+          </p>
+        </div>
+      )}
+
+      {/* Free Upkeep Tip (When No Service Required) */}
+      {payload.free_upkeep_tip && !payload.service_required && (
+        <div className="rounded-xl bg-white border border-[#0D9488]/30 p-3 text-[11px] text-[#111111]">
+          <span className="font-bold text-[#0D9488] block mb-0.5">
+            Free Upkeep Tip (No Booking Needed)
+          </span>
+          {payload.free_upkeep_tip}
+        </div>
+      )}
+
+      {/* Qualifying Questions / Customer Decision Chips */}
+      {payload.qualifying_questions.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
+          {payload.qualifying_questions.map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => onSelectQuickReply(q)}
+              className="px-3 py-1.5 rounded-full bg-white border border-[#4F46E5]/35 text-[11px] font-medium text-[#4F46E5] hover:bg-[#4F46E5]/5 cursor-pointer text-left transition"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Optional Recommended Service Card (ONLY when customer confirmed/asked for it) */}
+      {payload.service_required && payload.recommended_service && (
+        <div className="rounded-2xl bg-[#F5F5F7] border border-[#E5E7EB] p-3.5 space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#4F46E5]">
+                Matching Package (Your Choice)
+              </span>
+              <h4 className="text-xs font-bold text-[#111111] mt-0.5">
+                {payload.recommended_service.name}
+              </h4>
+              <p className="text-[11px] text-[#52525B]">
+                {payload.recommended_service.duration_mins} mins · Base{" "}
+                {formatINR(payload.recommended_service.base_price)} + 18% GST{" "}
+                {formatINR(payload.recommended_service.gst_amount)}
+              </p>
+            </div>
+            <span className="text-sm font-bold text-[#111111] shrink-0">
+              {formatINR(payload.recommended_service.all_in_total)}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onAddAndSelectSlot(payload.recommended_service!.service_id)
+              }
+              className="py-2 px-3 rounded-xl bg-[#111111] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:bg-[#27272A] cursor-pointer"
+            >
+              <span>Add &amp; Select Slot</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onViewInServices(
+                  payload.recommended_service!.category,
+                  payload.recommended_service!.service_id
+                )
+              }
+              className="py-2 px-3 rounded-xl bg-white border border-[#E5E7EB] text-[#111111] text-[11px] font-semibold hover:bg-zinc-50 cursor-pointer"
+            >
+              View Details
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ClaritySheet() {
+  const router = useRouter();
   const {
     clarityConfig,
     closeClarity,
     city,
+    bookings,
+    addToCart,
     setLastTrace,
     recordCheckinResult,
   } = useApp();
 
-  const [activeTool, setActiveTool] = useState<ToolName>("simulate_all_in_bill");
-  const [activeCategory, setActiveCategory] =
-    useState<CategoryId>("ac_appliance");
-  const [selectedServiceId, setSelectedServiceId] = useState("ac_foam_jet");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [textInput, setTextInput] = useState("");
+  const [attachments, setAttachments] = useState<MediaAttachment[]>([]);
+  const [listening, setListening] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  // Local Quote Comparator state
-  const [localQuoteInput, setLocalQuoteInput] = useState("500");
-
-  // Bill Simulator state
-  const [unitType, setUnitType] = useState("Split AC (1.5 Ton)");
-  const [symptom, setSymptom] = useState("Routine servicing");
-  const [lastServiced, setLastServiced] = useState("6+ months ago");
-
-  // On-site Verifier state
+  // Quick interactive inline controls only when opened from specific action CTAs
+  const [inlineVerifierOpen, setInlineVerifierOpen] = useState(false);
   const [addonId, setAddonId] = useState("ac_gas_refill");
   const [quotedExtraInput, setQuotedExtraInput] = useState("3500");
   const [cooledInitially, setCooledInitially] = useState<boolean | null>(true);
   const [psiGaugeShown, setPsiGaugeShown] = useState<boolean | null>(false);
 
-  // Check-in state
-  const [bookingId, setBookingId] = useState("bk_done_kitchen_45");
-
-  // Shared Multimodal Inputs & Result
-  const [textInput, setTextInput] = useState("");
-  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
-  const [voiceNote, setVoiceNote] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [result, setResult] = useState<ClarityAgentResponse | null>(null);
+  const [inlineCheckinOpen, setInlineCheckinOpen] = useState(false);
+  const [checkinBookingId, setCheckinBookingId] = useState("bk_done_kitchen_45");
+  const [activeCategory, setActiveCategory] =
+    useState<CategoryId>("ac_appliance");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!clarityConfig) return;
 
-    const nextCat = clarityConfig.category;
-    const defaultTool: ToolName =
-      clarityConfig.toolHint ??
-      (clarityConfig.screen === "bookings"
-        ? "verify_onsite_quote"
-        : clarityConfig.screen === "home"
-          ? "run_home_care_checkin"
-          : "simulate_all_in_bill");
-
-    const catMeta = getCategoryMeta(nextCat);
-    const catServices = getServicesByCategory(nextCat);
-
-    setActiveCategory(nextCat);
-    setActiveTool(defaultTool);
-    setSelectedServiceId(clarityConfig.serviceId ?? catServices[0].id);
-    setUnitType(catMeta.unitOptions[0]);
-    setSymptom(catMeta.symptomOptions[0]);
-    const nextAddonId = clarityConfig.addonId ?? catMeta.defaultAddonId;
-    const nextRc = RATE_CARDS.find((r) => r.id === nextAddonId) ?? RATE_CARDS[0];
-    setAddonId(nextAddonId);
-    setQuotedExtraInput(
-      String(
-        clarityConfig.quotedAmount ??
-          (nextAddonId === "ac_gas_refill" ? 3500 : nextRc.standard_price + 250)
-      )
-    );
-    setBookingId(
-      clarityConfig.bookingId ??
-        (nextCat === "kitchen_bath_cleaning"
-          ? "bk_done_kitchen_45"
-          : "bk_done_ac_60")
-    );
+    setActiveCategory(clarityConfig.category);
     setTextInput(clarityConfig.prefillMessage ?? "");
-    setImageDataUrl(null);
+    setAttachments([]);
     setVoiceNote(null);
-    setErrorMsg(null);
-    setResult(null);
+
+    const isDirectVerifier =
+      clarityConfig.toolHint === "verify_onsite_quote" &&
+      Boolean(clarityConfig.bookingId);
+    const isDirectCheckin =
+      clarityConfig.toolHint === "run_home_care_checkin" &&
+      Boolean(clarityConfig.bookingId);
+
+    setInlineVerifierOpen(isDirectVerifier);
+    setInlineCheckinOpen(isDirectCheckin);
+
+    if (clarityConfig.addonId) {
+      setAddonId(clarityConfig.addonId);
+    }
+    if (clarityConfig.quotedAmount) {
+      setQuotedExtraInput(String(clarityConfig.quotedAmount));
+    }
+    if (clarityConfig.bookingId) {
+      setCheckinBookingId(clarityConfig.bookingId);
+    }
+
+    const welcomeText = isDirectVerifier
+      ? "Let's verify that extra quote against UC's standard rate card and required physical proof."
+      : isDirectCheckin
+        ? "Quick 5-second health check — tap how things are holding up or upload a photo/video. If no service is needed, I'll tell you honestly."
+        : "Hi! I'm UC Clarity, your home-care assistant. Ask me anything, tell me what you'd like to book (I'll help pick the right package), or upload a photo/video for an honest assessment.";
+
+    setMessages([
+      {
+        id: "welcome",
+        role: "assistant",
+        text: welcomeText,
+      },
+    ]);
   }, [clarityConfig]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
 
   if (!clarityConfig) return null;
 
-  async function callClarityAgent(params: {
+  async function sendToClarity(params: {
     userMessage: string;
     toolHint?: ToolName;
-    categoryOverride?: CategoryId;
     structuredInputs?: ClarityStructuredInputs;
-    imageOverride?: string | null;
+    mediaOverride?: MediaAttachment[];
+    displayUserBubble?: boolean;
   }) {
     if (!clarityConfig) return;
-    setLoading(true);
-    setErrorMsg(null);
 
-    const cat = params.categoryOverride ?? activeCategory;
+    const mediaToSend = params.mediaOverride ?? attachments;
+    const msgText = params.userMessage.trim();
+    if (!msgText && mediaToSend.length === 0) return;
+
+    if (params.displayUserBubble !== false) {
+      const userBubble: ChatMessage = {
+        id: `u_${Date.now()}`,
+        role: "user",
+        text: msgText || "Uploaded media for inspection",
+        mediaLabels: mediaToSend.map((m) => m.label ?? m.kind),
+        mediaPreviews: mediaToSend.slice(0, 2).map((m) => m.dataUrl),
+      };
+      setMessages((prev) => [...prev, userBubble]);
+    }
+
+    setLoading(true);
+    setTextInput("");
+    setAttachments([]);
+    setInlineVerifierOpen(false);
+    setInlineCheckinOpen(false);
+
+    const historyTurns = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-8)
+      .map((m) => ({ role: m.role, text: m.text }));
+
     const reqBody: ClarityAgentRequest = {
       current_screen: clarityConfig.screen,
-      active_category: cat,
+      active_category: activeCategory,
       city,
-      user_message: params.userMessage,
+      user_message: msgText || "Please inspect the attached photo/video.",
+      messages: historyTurns,
+      bookings_context: bookings.map((b) => ({
+        id: b.id,
+        title: b.title,
+        serviceId: b.serviceId,
+        category: b.category,
+        status: b.status,
+        completedDaysAgo: b.completedDaysAgo,
+        technicianName: b.technicianName,
+      })),
+      media_attachments: mediaToSend,
       active_tool_hint: params.toolHint,
       structured_inputs: params.structuredInputs,
-      optional_image_base64:
-        params.imageOverride !== undefined ? params.imageOverride : imageDataUrl,
     };
 
     try {
@@ -194,12 +454,8 @@ export function ClaritySheet() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(reqBody),
       });
-      if (!res.ok) {
-        throw new Error("Request failed");
-      }
+      if (!res.ok) throw new Error("API error");
       const data = (await res.json()) as ClarityAgentResponse;
-      setResult(data);
-      setActiveTool(data.tool_used);
       setLastTrace(data.trace);
 
       if (
@@ -212,8 +468,25 @@ export function ClaritySheet() {
           data.card_payload.status_badge
         );
       }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a_${Date.now()}`,
+          role: "assistant",
+          text: data.assistant_note,
+          cardPayload: data.card_payload,
+        },
+      ]);
     } catch {
-      setErrorMsg("Could not reach UC Clarity right now. Please try again.");
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err_${Date.now()}`,
+          role: "assistant",
+          text: "I couldn't connect to UC Clarity right now. Please try again in a moment.",
+        },
+      ]);
     } finally {
       setLoading(false);
     }
@@ -247,8 +520,8 @@ export function ClaritySheet() {
       rec.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript ?? "";
         if (transcript) {
-          setTextInput(transcript);
           setVoiceNote(`Heard: "${transcript}"`);
+          sendToClarity({ userMessage: transcript });
         }
       };
       rec.onerror = () => {
@@ -268,41 +541,27 @@ export function ClaritySheet() {
     }
   }
 
-  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleMediaUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+
     try {
-      const dataUrl = await compressImageToDataUrl(file);
-      setImageDataUrl(dataUrl);
-      if (activeTool === "run_home_care_checkin" || activeTool === "simulate_all_in_bill") {
-        await callClarityAgent({
-          userMessage:
-            textInput || "Please inspect this uploaded photo before recommending.",
-          toolHint: activeTool,
-          structuredInputs: {
-            booking_id: bookingId,
-            service_id: selectedServiceId,
-            human_confirmed_issue: null,
-          },
-          imageOverride: dataUrl,
-        });
+      if (file.type.startsWith("video/")) {
+        setVoiceNote("Extracting key frames from video...");
+        const frames = await extractVideoFrames(file);
+        setVoiceNote(null);
+        setAttachments(frames);
+      } else {
+        const imgAtt = await compressImageToAttachment(file);
+        setAttachments([imgAtt]);
       }
     } catch {
-      setErrorMsg("Could not read that image. Try a JPEG or PNG file.");
+      setVoiceNote("Could not process that photo/video. Try JPEG, PNG, or MP4.");
     }
   }
 
-  function handleFreeTextSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!textInput.trim() && !imageDataUrl) return;
-    callClarityAgent({
-      userMessage: textInput.trim() || "Inspect uploaded photo",
-      structuredInputs:
-        imageDataUrl && activeTool === "run_home_care_checkin"
-          ? { booking_id: bookingId, human_confirmed_issue: null }
-          : undefined,
-    });
-  }
+  const starterChips = getStarterChips(clarityConfig.screen);
 
   return (
     <div
@@ -311,19 +570,19 @@ export function ClaritySheet() {
       aria-label="UC Clarity Assistant"
       className="fixed inset-0 z-40 flex items-end justify-center bg-black/45"
     >
-      <div className="w-full max-w-[430px] max-h-[88vh] bg-white rounded-t-3xl shadow-2xl border-t border-[#E5E7EB] flex flex-col overflow-hidden">
-        {/* Sheet Header */}
-        <div className="px-4 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between gap-2">
+      <div className="w-full max-w-[430px] h-[86vh] bg-white rounded-t-3xl shadow-2xl border-t border-[#E5E7EB] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="px-4 py-3 border-b border-[#E5E7EB] flex items-center justify-between gap-2 bg-white">
           <div className="flex items-center gap-2">
             <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#0D9488] text-white flex items-center justify-center">
               <Sparkles className="w-4 h-4" />
             </span>
             <div>
               <h2 className="text-sm font-bold text-[#111111] leading-tight">
-                UC Clarity
+                UC Clarity Assistant
               </h2>
               <p className="text-[10px] text-[#52525B]">
-                Deterministic rate cards · {city}
+                Honest advice · Booking help · Photo &amp; video checks
               </p>
             </div>
           </div>
@@ -338,258 +597,137 @@ export function ClaritySheet() {
           </button>
         </div>
 
-        {/* Scrollable Sheet Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
-          {/* Screen-Aware Quick-Action Chips */}
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTool("simulate_all_in_bill");
-                setResult(null);
-              }}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
-                activeTool === "simulate_all_in_bill"
-                  ? "bg-[#4F46E5] text-white border-[#4F46E5]"
-                  : "bg-[#F5F5F7] text-[#111111] border-[#E5E7EB]"
+        {/* Scrollable Chat Thread */}
+        <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5 bg-[#FAFAFB]">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`flex flex-col ${
+                msg.role === "user" ? "items-end" : "items-start"
               }`}
             >
-              Estimate my real final bill
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTool("compare_local_quote");
-                setResult(null);
-              }}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
-                activeTool === "compare_local_quote"
-                  ? "bg-[#4F46E5] text-white border-[#4F46E5]"
-                  : "bg-[#F5F5F7] text-[#111111] border-[#E5E7EB]"
-              }`}
-            >
-              Compare with a local quote
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTool("verify_onsite_quote");
-                setResult(null);
-              }}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
-                activeTool === "verify_onsite_quote"
-                  ? "bg-[#4F46E5] text-white border-[#4F46E5]"
-                  : "bg-[#F5F5F7] text-[#111111] border-[#E5E7EB]"
-              }`}
-            >
-              Verify on-site quote
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTool("run_home_care_checkin");
-                setResult(null);
-              }}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
-                activeTool === "run_home_care_checkin"
-                  ? "bg-[#0D9488] text-white border-[#0D9488]"
-                  : "bg-[#F5F5F7] text-[#111111] border-[#E5E7EB]"
-              }`}
-            >
-              5-Second Health Check
-            </button>
-          </div>
-
-          {/* Workflow 1: Local Quote Comparator Controls */}
-          {activeTool === "compare_local_quote" && (
-            <div className="rounded-2xl bg-[#F5F5F7] border border-[#E5E7EB] p-3.5 space-y-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#111111] block">
-                  Service to Compare
-                </label>
-                <select
-                  value={selectedServiceId}
-                  onChange={(e) => setSelectedServiceId(e.target.value)}
-                  className="w-full rounded-xl bg-white border border-[#E5E7EB] px-3 py-2 text-xs text-[#111111]"
-                >
-                  {SERVICES.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} (₹{s.base_price} + GST)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#111111] block">
-                  Local Vendor Quote (₹)
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min={100}
-                    max={25000}
-                    value={localQuoteInput}
-                    onChange={(e) => setLocalQuoteInput(e.target.value)}
-                    className="flex-1 rounded-xl bg-white border border-[#E5E7EB] px-3 py-2 text-xs text-[#111111]"
-                    placeholder="e.g. 500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedServiceId("ac_foam_jet");
-                      setLocalQuoteInput("500");
-                      callClarityAgent({
-                        userMessage: "Local guy quoted ₹500 for AC service",
-                        toolHint: "compare_local_quote",
-                        categoryOverride: "ac_appliance",
-                        structuredInputs: {
-                          service_id: "ac_foam_jet",
-                          local_quote_amount: 500,
-                        },
-                      });
-                    }}
-                    className="px-2.5 py-1.5 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-medium text-[#4F46E5] hover:bg-indigo-50 cursor-pointer shrink-0"
-                  >
-                    Try ₹500 AC
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() =>
-                  callClarityAgent({
-                    userMessage: `Compare local vendor quote ₹${localQuoteInput || 500} for ${selectedServiceId}`,
-                    toolHint: "compare_local_quote",
-                    structuredInputs: {
-                      service_id: selectedServiceId,
-                      local_quote_amount: Number(localQuoteInput) || 500,
-                    },
-                  })
-                }
-                className="w-full py-2.5 rounded-xl bg-[#4F46E5] text-white text-xs font-semibold hover:bg-[#4338CA] disabled:opacity-60 cursor-pointer"
+              <div
+                className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                  msg.role === "user"
+                    ? "bg-[#111111] text-white rounded-br-sm"
+                    : "bg-white border border-[#E5E7EB] text-[#111111] rounded-bl-sm shadow-xs"
+                }`}
               >
-                Compare Side-by-Side
-              </button>
-            </div>
-          )}
-
-          {/* Workflow 2: All-In Bill Simulator Controls */}
-          {activeTool === "simulate_all_in_bill" && (
-            <div className="rounded-2xl bg-[#F5F5F7] border border-[#E5E7EB] p-3.5 space-y-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#111111] block">
-                  1. Select Service
-                </label>
-                <select
-                  value={selectedServiceId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSelectedServiceId(nextId);
-                    const svc = SERVICES.find((s) => s.id === nextId);
-                    if (svc) {
-                      const meta = getCategoryMeta(svc.category);
-                      setActiveCategory(svc.category);
-                      setUnitType(meta.unitOptions[0]);
-                      setSymptom(meta.symptomOptions[0]);
-                    }
-                  }}
-                  className="w-full rounded-xl bg-white border border-[#E5E7EB] px-3 py-2 text-xs text-[#111111]"
-                >
-                  {SERVICES.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} (Base ₹{s.base_price})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#111111] block">
-                    2. Unit / Space
-                  </label>
-                  <select
-                    value={unitType}
-                    onChange={(e) => setUnitType(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-[#E5E7EB] px-2.5 py-2 text-[11px] text-[#111111]"
-                  >
-                    {getCategoryMeta(activeCategory).unitOptions.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
+                {msg.mediaPreviews && msg.mediaPreviews.length > 0 && (
+                  <div className="flex gap-1.5 mb-2">
+                    {msg.mediaPreviews.map((src, idx) => (
+                      <img
+                        key={idx}
+                        src={src}
+                        alt="Uploaded frame"
+                        className="w-16 h-16 rounded-lg object-cover border border-white/20"
+                      />
                     ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#111111] block">
-                    3. Last Serviced
-                  </label>
-                  <select
-                    value={lastServiced}
-                    onChange={(e) => setLastServiced(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-[#E5E7EB] px-2.5 py-2 text-[11px] text-[#111111]"
-                  >
-                    <option value="3-6 months ago">3–6 months ago</option>
-                    <option value="6+ months ago">6+ months ago</option>
-                    <option value="Over 1 year ago">1+ year ago</option>
-                  </select>
-                </div>
+                  </div>
+                )}
+                <p>{msg.text}</p>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[#111111] block">
-                  4. Primary Need
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {getCategoryMeta(activeCategory).symptomOptions.map((sym) => (
-                    <button
-                      key={sym}
-                      type="button"
-                      onClick={() => setSymptom(sym)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] border cursor-pointer ${
-                        symptom === sym
-                          ? "bg-[#111111] text-white border-[#111111]"
-                          : "bg-white text-[#52525B] border-[#E5E7EB]"
-                      }`}
-                    >
-                      {sym}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {/* Inline Structured Card */}
+              {msg.cardPayload && (
+                <div className="w-full mt-2">
+                  {msg.cardPayload.kind === "respond_and_qualify" && (
+                    <ConversationalCard
+                      payload={msg.cardPayload}
+                      onSelectQuickReply={(q) =>
+                        sendToClarity({ userMessage: q })
+                      }
+                      onAddAndSelectSlot={(serviceId) => {
+                        addToCart(serviceId);
+                        closeClarity();
+                        router.push("/slots");
+                      }}
+                      onViewInServices={(cat, serviceId) => {
+                        closeClarity();
+                        router.push(
+                          `/services?category=${cat}&highlight=${serviceId}`
+                        );
+                      }}
+                    />
+                  )}
 
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() =>
-                  callClarityAgent({
-                    userMessage: `Simulate all-in bill for ${selectedServiceId} (${unitType}, ${symptom}, ${lastServiced})`,
-                    toolHint: "simulate_all_in_bill",
-                    structuredInputs: {
-                      service_id: selectedServiceId,
-                      unit_type: unitType,
-                      symptom,
-                      last_serviced: lastServiced,
-                    },
-                  })
-                }
-                className="w-full py-2.5 rounded-xl bg-[#0D9488] text-white text-xs font-semibold hover:bg-[#0F766E] disabled:opacity-60 cursor-pointer"
-              >
-                Simulate Real Bill + 18% GST
-              </button>
+                  {msg.cardPayload.kind === "compare_local_quote" && (
+                    <QuoteComparatorCard payload={msg.cardPayload} />
+                  )}
+
+                  {msg.cardPayload.kind === "simulate_all_in_bill" && (
+                    <BillSimulatorCard
+                      payload={msg.cardPayload}
+                      onConfirmPhotoSymptom={(confirmed) =>
+                        sendToClarity({
+                          userMessage: confirmed
+                            ? "Yes, issue is present in person"
+                            : "No, routine upkeep only",
+                          toolHint: "simulate_all_in_bill",
+                          structuredInputs: {
+                            service_id:
+                              msg.cardPayload?.kind === "simulate_all_in_bill"
+                                ? msg.cardPayload.service_id
+                                : undefined,
+                            human_confirmed_issue: confirmed,
+                          },
+                        })
+                      }
+                    />
+                  )}
+
+                  {msg.cardPayload.kind === "verify_onsite_quote" && (
+                    <FairQuoteVerifierCard payload={msg.cardPayload} />
+                  )}
+
+                  {msg.cardPayload.kind === "run_home_care_checkin" && (
+                    <HomeCareCheckinCard
+                      payload={msg.cardPayload}
+                      onConfirmPhotoIssue={(confirmed) =>
+                        sendToClarity({
+                          userMessage: confirmed
+                            ? "Confirmed sticky grease or active issue"
+                            : "Confirmed looks fine in person",
+                          toolHint: "run_home_care_checkin",
+                          structuredInputs: {
+                            booking_id: checkinBookingId,
+                            condition_status: confirmed
+                              ? activeCategory === "ac_appliance"
+                                ? "weak_airflow"
+                                : "light_grease"
+                              : activeCategory === "ac_appliance"
+                                ? "cooling_great"
+                                : "still_spotless",
+                            human_confirmed_issue: confirmed,
+                          },
+                        })
+                      }
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+
+          {/* Starter Prompt Chips on Fresh Open */}
+          {messages.length === 1 && !inlineVerifierOpen && !inlineCheckinOpen && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {starterChips.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => sendToClarity({ userMessage: chip })}
+                  className="px-3 py-1.5 rounded-full bg-white border border-[#E5E7EB] text-[11px] font-medium text-[#111111] hover:border-[#4F46E5] hover:text-[#4F46E5] cursor-pointer transition"
+                >
+                  {chip}
+                </button>
+              ))}
             </div>
           )}
 
-          {/* Workflow 3: Live Fair-Quote On-Site Verifier Controls */}
-          {activeTool === "verify_onsite_quote" && (
-            <div className="rounded-2xl bg-[#F5F5F7] border border-[#E5E7EB] p-3.5 space-y-3">
+          {/* Direct On-Site Verifier Widget (only when launched from Bookings "Verify Quote") */}
+          {inlineVerifierOpen && (
+            <div className="rounded-2xl bg-white border border-[#E5E7EB] p-3.5 space-y-3">
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2 space-y-1">
                   <label className="text-[11px] font-semibold text-[#111111] block">
@@ -603,9 +741,8 @@ export function ClaritySheet() {
                       const rc = RATE_CARDS.find((r) => r.id === id);
                       if (id === "ac_gas_refill") setQuotedExtraInput("3500");
                       else if (rc) setQuotedExtraInput(String(rc.standard_price + 200));
-                      else setQuotedExtraInput("1500");
                     }}
-                    className="w-full rounded-xl bg-white border border-[#E5E7EB] px-2.5 py-2 text-[11px] text-[#111111]"
+                    className="w-full rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] px-2.5 py-2 text-[11px] text-[#111111]"
                   >
                     {RATE_CARDS.map((rc) => (
                       <option key={rc.id} value={rc.id}>
@@ -614,7 +751,6 @@ export function ClaritySheet() {
                     ))}
                   </select>
                 </div>
-
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-[#111111] block">
                     Quote (₹)
@@ -623,66 +759,53 @@ export function ClaritySheet() {
                     type="number"
                     value={quotedExtraInput}
                     onChange={(e) => setQuotedExtraInput(e.target.value)}
-                    className="w-full rounded-xl bg-white border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111111]"
+                    className="w-full rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111111]"
                   />
                 </div>
               </div>
 
-              {/* 2 Quick Yes/No Diagnostic Checks (Dynamic from Rate Card) */}
               {(() => {
                 const activeRc =
                   RATE_CARDS.find((r) => r.id === addonId) ?? RATE_CARDS[0];
-                const q1 =
-                  activeRc.diagnostic_questions[0]?.prompt ??
-                  "Did the AC cool at all for the first 10 mins?";
-                const q2 =
-                  activeRc.diagnostic_questions[1]?.prompt ??
-                  "Did the pro show a physical gauge / instrument reading?";
                 return (
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#E5E7EB] px-3 py-2">
-                      <span className="text-[11px] text-[#111111] font-medium">
-                        {q1}
-                      </span>
-                      <div className="flex gap-1 shrink-0">
-                        {[true, false].map((val) => (
-                          <button
-                            key={String(val)}
-                            type="button"
-                            onClick={() => setCooledInitially(val)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                              cooledInitially === val
-                                ? "bg-[#111111] text-white border-[#111111]"
-                                : "bg-[#F5F5F7] text-[#52525B] border-[#E5E7EB]"
-                            }`}
-                          >
-                            {val ? "Yes" : "No"}
-                          </button>
-                        ))}
+                  <div className="space-y-2">
+                    {[
+                      {
+                        q: activeRc.diagnostic_questions[0]?.prompt,
+                        val: cooledInitially,
+                        set: setCooledInitially,
+                      },
+                      {
+                        q: activeRc.diagnostic_questions[1]?.prompt,
+                        val: psiGaugeShown,
+                        set: setPsiGaugeShown,
+                      },
+                    ].map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between gap-2 bg-[#F5F5F7] rounded-xl px-3 py-2"
+                      >
+                        <span className="text-[11px] text-[#111111] font-medium">
+                          {item.q}
+                        </span>
+                        <div className="flex gap-1 shrink-0">
+                          {[true, false].map((v) => (
+                            <button
+                              key={String(v)}
+                              type="button"
+                              onClick={() => item.set(v)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                item.val === v
+                                  ? "bg-[#111111] text-white border-[#111111]"
+                                  : "bg-white text-[#52525B] border-[#E5E7EB]"
+                              }`}
+                            >
+                              {v ? "Yes" : "No"}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#E5E7EB] px-3 py-2">
-                      <span className="text-[11px] text-[#111111] font-medium">
-                        {q2}
-                      </span>
-                      <div className="flex gap-1 shrink-0">
-                        {[true, false].map((val) => (
-                          <button
-                            key={String(val)}
-                            type="button"
-                            onClick={() => setPsiGaugeShown(val)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                              psiGaugeShown === val
-                                ? "bg-[#111111] text-white border-[#111111]"
-                                : "bg-[#F5F5F7] text-[#52525B] border-[#E5E7EB]"
-                            }`}
-                          >
-                            {val ? "Yes" : "No"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    ))}
                   </div>
                 );
               })()}
@@ -691,8 +814,8 @@ export function ClaritySheet() {
                 type="button"
                 disabled={loading}
                 onClick={() =>
-                  callClarityAgent({
-                    userMessage: `Verify on-site quote ₹${quotedExtraInput || 3500} for ${addonId}`,
+                  sendToClarity({
+                    userMessage: `Verify ₹${quotedExtraInput || 3500} quote for ${addonId}`,
                     toolHint: "verify_onsite_quote",
                     structuredInputs: {
                       addon_id: addonId,
@@ -702,280 +825,96 @@ export function ClaritySheet() {
                     },
                   })
                 }
-                className="w-full py-2.5 rounded-xl bg-[#4F46E5] text-white text-xs font-semibold hover:bg-[#4338CA] disabled:opacity-60 cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-[#4F46E5] text-white text-xs font-semibold hover:bg-[#4338CA] cursor-pointer"
               >
-                Check Rate Card &amp; Proof Steps
+                Verify Rate Card &amp; Proof
               </button>
             </div>
           )}
 
-          {/* Workflow 4: Smart Home-Care Check-In Controls */}
-          {activeTool === "run_home_care_checkin" && (
-            <div className="rounded-2xl bg-[#F5F5F7] border border-[#E5E7EB] p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-[#111111]">
-                  5-Second Health Check
-                </span>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveCategory("kitchen_bath_cleaning");
-                      setBookingId("bk_done_kitchen_45");
-                      setResult(null);
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border cursor-pointer ${
-                      activeCategory === "kitchen_bath_cleaning"
-                        ? "bg-[#111111] text-white border-[#111111]"
-                        : "bg-white text-[#52525B] border-[#E5E7EB]"
-                    }`}
-                  >
-                    Kitchen (45d)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveCategory("ac_appliance");
-                      setBookingId("bk_done_ac_60");
-                      setResult(null);
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border cursor-pointer ${
-                      activeCategory === "ac_appliance"
-                        ? "bg-[#111111] text-white border-[#111111]"
-                        : "bg-white text-[#52525B] border-[#E5E7EB]"
-                    }`}
-                  >
-                    Split AC (60d)
-                  </button>
-                </div>
-              </div>
-
-              <p className="text-[11px] text-[#52525B]">
-                Tap current condition (or upload a photo below):
-              </p>
-
-              <div className="grid grid-cols-3 gap-1.5">
-                {activeCategory === "ac_appliance" ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() =>
-                        callClarityAgent({
-                          userMessage: "AC check-in: Cooling great",
-                          toolHint: "run_home_care_checkin",
-                          structuredInputs: {
-                            booking_id: bookingId,
-                            condition_status: "cooling_great",
-                          },
-                        })
-                      }
-                      className="p-2 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#111111] hover:border-[#0D9488] cursor-pointer"
-                    >
-                      Cooling great
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() =>
-                        callClarityAgent({
-                          userMessage: "AC check-in: Weak airflow or noise",
-                          toolHint: "run_home_care_checkin",
-                          structuredInputs: {
-                            booking_id: bookingId,
-                            condition_status: "weak_airflow",
-                          },
-                        })
-                      }
-                      className="p-2 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#111111] hover:border-[#4F46E5] cursor-pointer"
-                    >
-                      Weak airflow / noise
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() =>
-                        callClarityAgent({
-                          userMessage: "AC check-in: Water dripping indoors",
-                          toolHint: "run_home_care_checkin",
-                          structuredInputs: {
-                            booking_id: bookingId,
-                            condition_status: "water_dripping",
-                          },
-                        })
-                      }
-                      className="p-2 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#111111] hover:border-[#4F46E5] cursor-pointer"
-                    >
-                      Water dripping
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() =>
-                        callClarityAgent({
-                          userMessage: "Kitchen check-in: Still spotless",
-                          toolHint: "run_home_care_checkin",
-                          structuredInputs: {
-                            booking_id: bookingId,
-                            condition_status: "still_spotless",
-                          },
-                        })
-                      }
-                      className="p-2 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#111111] hover:border-[#0D9488] cursor-pointer"
-                    >
-                      Still spotless
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() =>
-                        callClarityAgent({
-                          userMessage: "Kitchen check-in: Light grease or stains",
-                          toolHint: "run_home_care_checkin",
-                          structuredInputs: {
-                            booking_id: bookingId,
-                            condition_status: "light_grease",
-                          },
-                        })
-                      }
-                      className="p-2 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#111111] hover:border-[#4F46E5] cursor-pointer"
-                    >
-                      Light grease / stains
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() =>
-                        callClarityAgent({
-                          userMessage: "Kitchen check-in: Heavy buildup",
-                          toolHint: "run_home_care_checkin",
-                          structuredInputs: {
-                            booking_id: bookingId,
-                            condition_status: "heavy_buildup",
-                          },
-                        })
-                      }
-                      className="p-2 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#111111] hover:border-[#4F46E5] cursor-pointer"
-                    >
-                      Heavy buildup
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Attached Photo Thumbnail Preview */}
-          {imageDataUrl && (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] p-2">
-              <div className="flex items-center gap-2">
-                <img
-                  src={imageDataUrl}
-                  alt="Uploaded check-in preview"
-                  className="w-11 h-11 rounded-lg object-cover border border-[#E5E7EB]"
-                />
-                <div className="text-[11px]">
-                  <p className="font-semibold text-[#111111]">Photo attached</p>
-                  <p className="text-[#52525B]">
-                    Human confirmation guardrail active
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Remove photo"
-                onClick={() => setImageDataUrl(null)}
-                className="p-1.5 rounded-lg text-[#52525B] hover:bg-white cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {/* Loading / Error State */}
-          {loading && (
-            <div className="rounded-2xl bg-[#F5F5F7] p-4 flex items-center gap-2.5 text-xs text-[#52525B]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#4F46E5]" />
-              <span>Checking UC rate cards &amp; knowledge base...</span>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-              {errorMsg}
-            </div>
-          )}
-
-          {/* Structured Agent Output */}
-          {result && !loading && (
-            <div className="space-y-2.5">
-              <p className="text-xs text-[#111111] leading-relaxed bg-[#F5F5F7]/70 rounded-xl px-3 py-2 border border-[#E5E7EB]">
-                {result.assistant_note}
-              </p>
-
-              {result.card_payload.kind === "compare_local_quote" && (
-                <QuoteComparatorCard payload={result.card_payload} />
-              )}
-
-              {result.card_payload.kind === "simulate_all_in_bill" && (
-                <BillSimulatorCard
-                  payload={result.card_payload}
-                  onConfirmPhotoSymptom={(confirmed) => {
-                    callClarityAgent({
-                      userMessage: confirmed
-                        ? "Confirmed physical issue present in person"
-                        : "Confirmed routine upkeep only",
-                      toolHint: "simulate_all_in_bill",
-                      structuredInputs: {
-                        service_id: selectedServiceId,
-                        unit_type: unitType,
-                        symptom: confirmed ? "Active issue / buildup" : "Routine servicing",
-                        last_serviced: lastServiced,
-                        human_confirmed_issue: confirmed,
-                      },
-                    });
-                  }}
-                />
-              )}
-
-              {result.card_payload.kind === "verify_onsite_quote" && (
-                <FairQuoteVerifierCard payload={result.card_payload} />
-              )}
-
-              {result.card_payload.kind === "run_home_care_checkin" && (
-                <HomeCareCheckinCard
-                  payload={result.card_payload}
-                  onConfirmPhotoIssue={(confirmed) => {
-                    callClarityAgent({
-                      userMessage: confirmed
-                        ? "Confirmed sticky grease or active issue in person"
-                        : "Confirmed no sticky grease or fault in person",
+          {/* Direct 5-Second Health Check Chips (only when launched from Check-In CTA) */}
+          {inlineCheckinOpen && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {(activeCategory === "ac_appliance"
+                ? [
+                    { label: "Cooling great", cond: "cooling_great" as const },
+                    { label: "Weak airflow", cond: "weak_airflow" as const },
+                    { label: "Water dripping", cond: "water_dripping" as const },
+                  ]
+                : [
+                    { label: "Still spotless", cond: "still_spotless" as const },
+                    { label: "Light grease", cond: "light_grease" as const },
+                    { label: "Heavy buildup", cond: "heavy_buildup" as const },
+                  ]
+              ).map((opt) => (
+                <button
+                  key={opt.cond}
+                  type="button"
+                  onClick={() =>
+                    sendToClarity({
+                      userMessage: opt.label,
                       toolHint: "run_home_care_checkin",
                       structuredInputs: {
-                        booking_id: bookingId,
-                        condition_status: confirmed
-                          ? activeCategory === "ac_appliance"
-                            ? "weak_airflow"
-                            : "light_grease"
-                          : activeCategory === "ac_appliance"
-                            ? "cooling_great"
-                            : "still_spotless",
-                        human_confirmed_issue: confirmed,
+                        booking_id: checkinBookingId,
+                        condition_status: opt.cond,
                       },
-                    });
-                  }}
-                />
-              )}
+                    })
+                  }
+                  className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] text-[11px] font-semibold text-[#111111] hover:border-[#0D9488] cursor-pointer"
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           )}
+
+          {loading && (
+            <div className="flex items-center gap-2 text-xs text-[#52525B] bg-white border border-[#E5E7EB] rounded-2xl px-3.5 py-2.5 w-fit">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4F46E5]" />
+              <span>Checking details...</span>
+            </div>
+          )}
+
+          <div ref={bottomRef} />
         </div>
 
-        {/* Sticky Bottom Multimodal Bar (Voice + Photo + Free-Text) */}
+        {/* Pending Media Attachment Preview */}
+        {attachments.length > 0 && (
+          <div className="px-3 py-2 border-t border-[#E5E7EB] bg-[#F5F5F7] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src={attachments[0].dataUrl}
+                alt="Attachment preview"
+                className="w-10 h-10 rounded-lg object-cover border border-[#E5E7EB]"
+              />
+              <div className="text-[11px] min-w-0">
+                <p className="font-semibold text-[#111111] truncate">
+                  {attachments.length > 1
+                    ? `Video (${attachments.length} frames ready)`
+                    : "Photo ready for inspection"}
+                </p>
+                <p className="text-[#52525B] truncate">
+                  Add a note or tap Send
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Remove attachment"
+              onClick={() => setAttachments([])}
+              className="p-1.5 rounded-lg text-[#52525B] hover:bg-white cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Multimodal Input Bar (Photo/Video + Voice + Text) */}
         <form
-          onSubmit={handleFreeTextSubmit}
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendToClarity({ userMessage: textInput });
+          }}
           className="border-t border-[#E5E7EB] bg-white px-3 py-2.5 space-y-1.5"
         >
           {voiceNote && (
@@ -985,18 +924,19 @@ export function ClaritySheet() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
-              onChange={handlePhotoUpload}
+              accept="image/*,video/*"
+              onChange={handleMediaUpload}
               className="hidden"
             />
             <button
               type="button"
-              aria-label="Upload photo"
-              title="Upload photo"
+              aria-label="Upload photo or video"
+              title="Upload photo or video"
               onClick={() => fileInputRef.current?.click()}
-              className="p-2 rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] text-[#111111] hover:bg-[#E5E7EB]/60 cursor-pointer shrink-0"
+              className="p-2 rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] text-[#111111] hover:bg-[#E5E7EB]/60 cursor-pointer shrink-0 flex items-center gap-0.5"
             >
               <Camera className="w-4 h-4" />
+              <Video className="w-3 h-3 text-[#52525B]" />
             </button>
 
             <button
@@ -1006,7 +946,7 @@ export function ClaritySheet() {
               onClick={handleVoiceToggle}
               className={`p-2 rounded-xl border cursor-pointer shrink-0 transition ${
                 listening
-                  ? "bg-red-50 border-red-300 text-red-600"
+                  ? "bg-red-50 border-red-300 text-red-600 animate-pulse"
                   : "bg-[#F5F5F7] border-[#E5E7EB] text-[#111111] hover:bg-[#E5E7EB]/60"
               }`}
             >
@@ -1021,13 +961,13 @@ export function ClaritySheet() {
               type="text"
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
-              placeholder='Ask e.g. "Local guy quoted ₹500 for AC"'
+              placeholder="Ask anything, e.g. 'I want to book AC service'..."
               className="flex-1 rounded-xl bg-[#F5F5F7] border border-[#E5E7EB] px-3 py-2 text-xs text-[#111111] placeholder:text-[#71717A] focus:outline-none focus:border-[#4F46E5]"
             />
 
             <button
               type="submit"
-              disabled={loading || (!textInput.trim() && !imageDataUrl)}
+              disabled={loading || (!textInput.trim() && attachments.length === 0)}
               aria-label="Send message"
               className="p-2 rounded-xl bg-[#111111] text-white hover:bg-[#27272A] disabled:opacity-40 cursor-pointer shrink-0"
             >
