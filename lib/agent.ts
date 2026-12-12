@@ -85,6 +85,16 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
           description:
             "Practical free DIY upkeep tip when service_required is false and visual_condition is clean or mild_surface.",
         },
+        detected_language: {
+          type: Type.STRING,
+          description:
+            "Language detected from audio or text (e.g. Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Urdu, Hinglish, English-IN).",
+        },
+        transcribed_query: {
+          type: Type.STRING,
+          description:
+            "Accurate verbatim transcription of what the user spoke if an audio clip was provided.",
+        },
       },
       required: ["reply_message", "visual_condition", "service_required"],
     },
@@ -103,6 +113,14 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
         local_quote_amount: {
           type: Type.NUMBER,
           description: "Numeric rupee quote from a local vendor if mentioned by the user.",
+        },
+        detected_language: {
+          type: Type.STRING,
+          description: "Language detected from audio or text.",
+        },
+        transcribed_query: {
+          type: Type.STRING,
+          description: "Verbatim transcription if audio was provided.",
         },
       },
       required: ["service_id"],
@@ -131,6 +149,14 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
           type: Type.STRING,
           description: "When it was last serviced, e.g., 6 months ago.",
         },
+        detected_language: {
+          type: Type.STRING,
+          description: "Language detected from audio or text.",
+        },
+        transcribed_query: {
+          type: Type.STRING,
+          description: "Verbatim transcription if audio was provided.",
+        },
       },
       required: ["service_id"],
     },
@@ -149,6 +175,14 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
         quoted_amount: {
           type: Type.NUMBER,
           description: "Extra amount quoted by the technician in INR.",
+        },
+        detected_language: {
+          type: Type.STRING,
+          description: "Language detected from audio or text.",
+        },
+        transcribed_query: {
+          type: Type.STRING,
+          description: "Verbatim transcription if audio was provided.",
         },
       },
       required: ["addon_id"],
@@ -170,6 +204,14 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
           type: Type.STRING,
           description:
             "Short 1-sentence factual observation of what is visible if a photo was attached.",
+        },
+        detected_language: {
+          type: Type.STRING,
+          description: "Language detected from audio or text.",
+        },
+        transcribed_query: {
+          type: Type.STRING,
+          description: "Verbatim transcription if audio was provided.",
         },
       },
       required: ["condition_status"],
@@ -824,8 +866,15 @@ function executeHomeCareCheckin(
   };
 }
 
-function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
-  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+function parseDataUrl(
+  dataUrl: string,
+  kindPrefix: "image" | "audio" = "image"
+): { mimeType: string; data: string } | null {
+  const regex =
+    kindPrefix === "audio"
+      ? /^data:(audio\/[a-zA-Z0-9.+-]+)(?:;[^;,=]+=[^;,]+)*;base64,(.+)$/
+      : /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/;
+  const match = dataUrl.match(regex);
   if (!match) return null;
   return { mimeType: match[1], data: match[2] };
 }
@@ -905,7 +954,8 @@ export async function runClarityAgent(
       "4. If a customer says 'I want to book X' or doesn't know which package fits, use `respond_and_qualify` to ask 2–3 relevant qualifying questions (also put short clickable answers in `qualifying_questions`) until their exact need is clear. Only recommend a package (`service_required=true`, `recommended_service_id`) once the requirement is clear.",
       "5. Use `compare_local_quote` only when comparing a local vendor quote; use `simulate_all_in_bill` only when specifically asked for an estimated bill/probability breakdown; use `verify_onsite_quote` when verifying a technician's extra quote; use `run_home_care_checkin` for structured 1-tap health checks.",
       "6. Never offer discounts/coupons or advise hiring local vendors.",
-      `Current Context: screen=${request.current_screen}, active_category=${request.active_category}, city=${request.city}`,
+      "7. MULTILINGUAL VOICE & TEXT (ALL INDIAN LANGUAGES): Understand and auto-detect ALL languages spoken or typed in India (Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Urdu, Konkani, Maithili, Kashmiri, English-IN, and code-switched Hinglish/Tanglish/Benglish). If an audio clip is attached, accurately transcribe what the customer said into `transcribed_query`, set `detected_language`, and reply in the SAME language/script (or clear Hinglish if they spoke Hinglish). If the audio is silent or unintelligible, do NOT guess or push a service—honestly ask them to speak again.",
+      `Current Context: screen=${request.current_screen}, active_category=${request.active_category}, city=${request.city}, voice_lang_hint=${request.preferred_voice_language ?? "auto"}`,
       `Available Categories: ${CATEGORIES.map((c) => `${c.id} (${c.name})`).join(", ")}`,
       `Customer Booking History:\n${bookingsText}`,
       `Service Catalog (for IDs & exact names only):\n${catalogContext}`,
@@ -921,9 +971,18 @@ export async function runClarityAgent(
       {
         text:
           request.user_message ||
-          "Examine the attached photo/video frames honestly and check my past service history.",
+          (request.audio_attachment
+            ? "Listen carefully to the attached voice audio, auto-detect the Indian language, transcribe it accurately, and respond helpfully in that same language."
+            : "Examine the attached photo/video frames honestly and check my past service history."),
       },
     ];
+
+    if (request.audio_attachment) {
+      const parsedAudio = parseDataUrl(request.audio_attachment.dataUrl, "audio");
+      if (parsedAudio) {
+        parts.push({ inlineData: parsedAudio });
+      }
+    }
 
     if (request.media_attachments && request.media_attachments.length > 0) {
       for (const media of request.media_attachments) {
@@ -995,28 +1054,43 @@ export async function runClarityAgent(
     }
   }
 
+  const detectedLanguage =
+    typeof toolArgs.detected_language === "string" && toolArgs.detected_language.trim()
+      ? toolArgs.detected_language.trim()
+      : null;
+  const transcribedQuery =
+    typeof toolArgs.transcribed_query === "string" && toolArgs.transcribed_query.trim()
+      ? toolArgs.transcribed_query.trim()
+      : null;
+
+  // If audio was transcribed, pass transcribedQuery into deterministic tool routing/execution if user_message was empty
+  const effectiveRequest: ClarityAgentRequest =
+    transcribedQuery && !request.user_message.trim()
+      ? { ...request, user_message: transcribedQuery }
+      : request;
+
   let rawResult: { payload: ClarityCardPayload; assistantNote: string };
   switch (selectedTool) {
     case "compare_local_quote":
-      rawResult = executeCompareLocalQuote(request, toolArgs);
+      rawResult = executeCompareLocalQuote(effectiveRequest, toolArgs);
       break;
     case "simulate_all_in_bill":
-      rawResult = executeSimulateAllInBill(request, toolArgs);
+      rawResult = executeSimulateAllInBill(effectiveRequest, toolArgs);
       break;
     case "verify_onsite_quote":
-      rawResult = executeVerifyOnsiteQuote(request, toolArgs);
+      rawResult = executeVerifyOnsiteQuote(effectiveRequest, toolArgs);
       break;
     case "run_home_care_checkin":
-      rawResult = executeHomeCareCheckin(request, toolArgs);
+      rawResult = executeHomeCareCheckin(effectiveRequest, toolArgs);
       break;
     case "respond_and_qualify":
     default:
-      rawResult = executeRespondAndQualify(request, toolArgs);
+      rawResult = executeRespondAndQualify(effectiveRequest, toolArgs);
       break;
   }
 
   const guarded = applyGuardrails({
-    request,
+    request: effectiveRequest,
     payload: rawResult.payload,
     assistantNote: rawResult.assistantNote,
   });
@@ -1026,6 +1100,8 @@ export async function runClarityAgent(
   return {
     tool_used: selectedTool,
     assistant_note: guarded.assistantNote,
+    detected_language: detectedLanguage,
+    transcribed_query: transcribedQuery,
     card_payload: guarded.payload,
     trace: {
       timestamp: new Date().toISOString(),

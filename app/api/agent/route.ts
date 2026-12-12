@@ -28,6 +28,16 @@ export async function POST(req: Request) {
       media_attachments: Array.isArray(body.media_attachments)
         ? body.media_attachments.slice(0, 4)
         : [],
+      audio_attachment:
+        body.audio_attachment &&
+        typeof body.audio_attachment.dataUrl === "string" &&
+        typeof body.audio_attachment.mimeType === "string"
+          ? body.audio_attachment
+          : null,
+      preferred_voice_language:
+        typeof body.preferred_voice_language === "string"
+          ? body.preferred_voice_language
+          : "auto",
       active_tool_hint: body.active_tool_hint,
       structured_inputs: body.structured_inputs,
       optional_image_base64: body.optional_image_base64 ?? null,

@@ -16,6 +16,7 @@ import {
   Clock,
   ArrowRight,
   Eye,
+  Languages,
 } from "lucide-react";
 import { RATE_CARDS, formatINR } from "@/lib/pricing";
 import { useApp } from "@/components/AppContext";
@@ -24,6 +25,7 @@ import { BillSimulatorCard } from "@/components/clarity-cards/BillSimulatorCard"
 import { FairQuoteVerifierCard } from "@/components/clarity-cards/FairQuoteVerifierCard";
 import { HomeCareCheckinCard } from "@/components/clarity-cards/HomeCareCheckinCard";
 import type {
+  AudioAttachment,
   CategoryId,
   ClarityAgentRequest,
   ClarityAgentResponse,
@@ -34,6 +36,23 @@ import type {
   ScreenName,
   ToolName,
 } from "@/lib/types";
+
+const INDIAN_VOICE_LANGUAGES = [
+  { code: "auto", label: "Auto (All Indian Languages)" },
+  { code: "hi-IN", label: "Hindi (हिन्दी)" },
+  { code: "bn-IN", label: "Bengali (বাংলা)" },
+  { code: "ta-IN", label: "Tamil (தமிழ்)" },
+  { code: "te-IN", label: "Telugu (తెలుగు)" },
+  { code: "mr-IN", label: "Marathi (मराठी)" },
+  { code: "gu-IN", label: "Gujarati (ગુજરાતી)" },
+  { code: "kn-IN", label: "Kannada (ಕನ್ನಡ)" },
+  { code: "ml-IN", label: "Malayalam (മലയാളം)" },
+  { code: "pa-IN", label: "Punjabi (ਪੰਜਾਬੀ)" },
+  { code: "or-IN", label: "Odia (ଓଡ଼ିଆ)" },
+  { code: "as-IN", label: "Assamese (অসমীয়া)" },
+  { code: "ur-IN", label: "Urdu (اردو)" },
+  { code: "en-IN", label: "English (India)" },
+];
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -64,6 +83,7 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  detectedLanguage?: string | null;
   mediaLabels?: string[];
   mediaPreviews?: string[];
   cardPayload?: ClarityCardPayload;
@@ -325,6 +345,7 @@ export function ClaritySheet() {
   const [textInput, setTextInput] = useState("");
   const [attachments, setAttachments] = useState<MediaAttachment[]>([]);
   const [listening, setListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState("auto");
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -342,6 +363,9 @@ export function ClaritySheet() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -391,6 +415,18 @@ export function ClaritySheet() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
+  useEffect(() => {
+    if (!clarityConfig) {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      recognitionRef.current?.stop();
+      setListening(false);
+    }
+  }, [clarityConfig]);
+
   if (!clarityConfig) return null;
 
   async function sendToClarity(params: {
@@ -398,19 +434,24 @@ export function ClaritySheet() {
     toolHint?: ToolName;
     structuredInputs?: ClarityStructuredInputs;
     mediaOverride?: MediaAttachment[];
+    audioOverride?: AudioAttachment | null;
     displayUserBubble?: boolean;
   }) {
     if (!clarityConfig) return;
 
     const mediaToSend = params.mediaOverride ?? attachments;
+    const audioToSend = params.audioOverride ?? null;
     const msgText = params.userMessage.trim();
-    if (!msgText && mediaToSend.length === 0) return;
+    if (!msgText && mediaToSend.length === 0 && !audioToSend) return;
 
+    const userMsgId = `u_${Date.now()}`;
     if (params.displayUserBubble !== false) {
       const userBubble: ChatMessage = {
-        id: `u_${Date.now()}`,
+        id: userMsgId,
         role: "user",
-        text: msgText || "Uploaded media for inspection",
+        text: audioToSend
+          ? "Voice message (transcribing & detecting language...)"
+          : msgText || "Uploaded media for inspection",
         mediaLabels: mediaToSend.map((m) => m.label ?? m.kind),
         mediaPreviews: mediaToSend.slice(0, 2).map((m) => m.dataUrl),
       };
@@ -432,7 +473,9 @@ export function ClaritySheet() {
       current_screen: clarityConfig.screen,
       active_category: activeCategory,
       city,
-      user_message: msgText || "Please inspect the attached photo/video.",
+      user_message: audioToSend
+        ? msgText
+        : msgText || "Please inspect the attached photo/video.",
       messages: historyTurns,
       bookings_context: bookings.map((b) => ({
         id: b.id,
@@ -444,6 +487,8 @@ export function ClaritySheet() {
         technicianName: b.technicianName,
       })),
       media_attachments: mediaToSend,
+      audio_attachment: audioToSend,
+      preferred_voice_language: voiceLang,
       active_tool_hint: params.toolHint,
       structured_inputs: params.structuredInputs,
     };
@@ -469,15 +514,25 @@ export function ClaritySheet() {
         );
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: "assistant",
-          text: data.assistant_note,
-          cardPayload: data.card_payload,
-        },
-      ]);
+      setMessages((prev) => {
+        const updated = prev.map((m) => {
+          if (m.id !== userMsgId || !audioToSend) return m;
+          return {
+            ...m,
+            text: data.transcribed_query ?? "Voice message",
+            detectedLanguage: data.detected_language ?? null,
+          };
+        });
+        return [
+          ...updated,
+          {
+            id: `a_${Date.now()}`,
+            role: "assistant",
+            text: data.assistant_note,
+            cardPayload: data.card_payload,
+          },
+        ];
+      });
     } catch {
       setMessages((prev) => [
         ...prev,
@@ -492,13 +547,7 @@ export function ClaritySheet() {
     }
   }
 
-  function handleVoiceToggle() {
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-
+  function startWebSpeechFallback() {
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
       webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -507,20 +556,20 @@ export function ClaritySheet() {
 
     if (!SpeechRec) {
       setVoiceNote(
-        "Voice input isn't supported in this browser — please type below."
+        "Microphone access isn't available here — please type in any Indian language below."
       );
       return;
     }
 
     try {
       const rec = new SpeechRec();
-      rec.lang = "en-IN";
+      rec.lang = voiceLang === "auto" ? "en-IN" : voiceLang;
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       rec.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript ?? "";
         if (transcript) {
-          setVoiceNote(`Heard: "${transcript}"`);
+          setVoiceNote(null);
           sendToClarity({ userMessage: transcript });
         }
       };
@@ -532,13 +581,101 @@ export function ClaritySheet() {
         setListening(false);
       };
       recognitionRef.current = rec;
-      setVoiceNote("Listening... speak naturally.");
+      setVoiceNote("Listening via browser speech... speak naturally.");
       setListening(true);
       rec.start();
     } catch {
       setListening(false);
       setVoiceNote("Microphone unavailable — please type below.");
     }
+  }
+
+  async function handleVoiceToggle() {
+    // Stop active MediaRecorder recording and send to Gemini Audio
+    if (listening && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setListening(false);
+      setVoiceNote(null);
+      return;
+    }
+
+    // Stop active Web Speech fallback
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    // Prefer native MediaRecorder -> Gemini Multimodal Audio for accurate all-India language auto-detection
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.mediaDevices?.getUserMedia &&
+      typeof MediaRecorder !== "undefined"
+    ) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+
+        const mimeCandidates = [
+          "audio/webm;codecs=opus",
+          "audio/webm",
+          "audio/mp4",
+          "audio/ogg",
+        ];
+        const chosenMime =
+          mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+
+        const recorder = chosenMime
+          ? new MediaRecorder(stream, { mimeType: chosenMime })
+          : new MediaRecorder(stream);
+
+        audioChunksRef.current = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            audioChunksRef.current.push(ev.data);
+          }
+        };
+
+        recorder.onstop = () => {
+          const finalMime =
+            recorder.mimeType || chosenMime || "audio/webm";
+          const blob = new Blob(audioChunksRef.current, { type: finalMime });
+          mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+          mediaStreamRef.current = null;
+          mediaRecorderRef.current = null;
+
+          if (blob.size < 200) {
+            setVoiceNote("Audio was too short — tap mic and speak for a second.");
+            return;
+          }
+
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const dataUrl = String(reader.result);
+            const cleanMime = finalMime.split(";")[0] || "audio/webm";
+            sendToClarity({
+              userMessage: "",
+              audioOverride: { mimeType: cleanMime, dataUrl },
+            });
+          };
+          reader.readAsDataURL(blob);
+        };
+
+        mediaRecorderRef.current = recorder;
+        recorder.start();
+        setListening(true);
+        setVoiceNote(
+          "Recording (auto-detects all Indian languages)... Tap mic again to send."
+        );
+        return;
+      } catch {
+        // Permission denied or device unavailable -> fall back cleanly
+        startWebSpeechFallback();
+        return;
+      }
+    }
+
+    startWebSpeechFallback();
   }
 
   async function handleMediaUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -624,6 +761,11 @@ export function ClaritySheet() {
                       />
                     ))}
                   </div>
+                )}
+                {msg.detectedLanguage && (
+                  <span className="inline-block text-[9px] font-semibold uppercase tracking-wider bg-white/15 text-teal-200 px-1.5 py-0.5 rounded mb-1">
+                    {msg.detectedLanguage}
+                  </span>
                 )}
                 <p>{msg.text}</p>
               </div>
@@ -909,7 +1051,7 @@ export function ClaritySheet() {
           </div>
         )}
 
-        {/* Multimodal Input Bar (Photo/Video + Voice + Text) */}
+        {/* Multimodal Input Bar (Language + Photo/Video + Voice + Text) */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -917,9 +1059,26 @@ export function ClaritySheet() {
           }}
           className="border-t border-[#E5E7EB] bg-white px-3 py-2.5 space-y-1.5"
         >
-          {voiceNote && (
-            <p className="text-[10px] text-[#4F46E5] px-1">{voiceNote}</p>
-          )}
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-1 text-[10px] text-[#52525B]">
+              <Languages className="w-3 h-3 text-[#4F46E5]" />
+              <select
+                aria-label="Voice input language"
+                value={voiceLang}
+                onChange={(e) => setVoiceLang(e.target.value)}
+                className="bg-transparent font-medium text-[10px] text-[#111111] focus:outline-none cursor-pointer"
+              >
+                {INDIAN_VOICE_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {voiceNote && (
+              <p className="text-[10px] text-[#4F46E5] truncate">{voiceNote}</p>
+            )}
+          </div>
           <div className="flex items-center gap-1.5">
             <input
               ref={fileInputRef}

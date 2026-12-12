@@ -165,6 +165,11 @@ export interface BookingContextSummary {
   technicianName?: string;
 }
 
+export interface AudioAttachment {
+  mimeType: string;
+  dataUrl: string;
+}
+
 export interface ClarityAgentRequest {
   current_screen: ScreenName;
   active_category: CategoryId;
@@ -173,6 +178,8 @@ export interface ClarityAgentRequest {
   messages?: ChatHistoryTurn[];
   bookings_context?: BookingContextSummary[];
   media_attachments?: MediaAttachment[];
+  audio_attachment?: AudioAttachment | null;
+  preferred_voice_language?: string;
   active_tool_hint?: ToolName;
   structured_inputs?: ClarityStructuredInputs;
   optional_image_base64?: string | null;
@@ -304,6 +311,8 @@ export interface AgentTrace {
 export interface ClarityAgentResponse {
   tool_used: ToolName;
   assistant_note: string;
+  detected_language?: string | null;
+  transcribed_query?: string | null;
   card_payload: ClarityCardPayload;
   trace: AgentTrace;
 }
