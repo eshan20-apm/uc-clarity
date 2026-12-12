@@ -34,7 +34,9 @@ export function saveCity(city: City): void {
 export function loadCart(): CartItem[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.CART);
+    // Clean up any legacy persistent cart so fresh visits never show pre-added items
+    window.localStorage.removeItem(STORAGE_KEYS.CART);
+    const raw = window.sessionStorage.getItem(STORAGE_KEYS.CART);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -45,7 +47,11 @@ export function loadCart(): CartItem[] {
 
 export function saveCart(cart: CartItem[]): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
+  if (cart.length === 0) {
+    window.sessionStorage.removeItem(STORAGE_KEYS.CART);
+    return;
+  }
+  window.sessionStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart));
 }
 
 export function loadBookings(): BookingRecord[] {
