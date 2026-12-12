@@ -71,8 +71,10 @@ Receives `{ current_screen, active_category, city, user_message, messages, booki
 | `respond_and_qualify` | Honest Q&A, booking qualification, clean/dirty photo & video inspection | `visual_condition`, `past_service_context`, `qualifying_questions`, `free_upkeep_tip`, optional `recommended_service` |
 | `compare_local_quote` | Pre-book quote comparison | Side-by-side Equipment, Warranty, All-In Price (`Base + 18% GST`) |
 | `simulate_all_in_bill` | Pre-book bill & probability estimator | Guaranteed `Base + 18% GST` + Add-On Probability Bar |
-| `verify_onsite_quote` | Mid-job technician quote audit | Rate-card status flag, urgency & *"Can it wait?"* note, 2-step physical proof checklist |
+| `verify_onsite_quote` | Mid-job technician quote audit | City-specific `local_vendor_avg` range vs. UC Pro quote (`Base + 18% GST`), rate-card flag, urgency & *"Can it wait?"* note, 2-step proof checklist |
 | `run_home_care_checkin` | Structured 45–60 day check-in | Free upkeep tip (`No booking needed yet`), photo human-confirm gate, or smallest targeted service |
+
+- **Visual Audit Components (`components/clarity-cards/VisualAuditBlocks.tsx`):** Both `LiveWorkTracker.tsx` and `FairQuoteVerifierCard.tsx` share `UrgencyMeter`, `PriceGaugeBar` (plotting UC Pro quote + UC fair zone + city local-vendor average), `VisualVendorComparison`, and `InteractiveProofChecklist` (`0/2` → `2/2` tap-to-tick verification).
 
 - **Model Resolution & Caching:** Tries `gemini-2.5-flash`; if Google's API returns `404` / `NOT_FOUND` on newer keys, automatically falls back to `gemini-3.5-flash-lite` and caches the working model in module memory. Falls back cleanly to `deterministic-fallback` if `GEMINI_API_KEY` is missing or errors.
 

@@ -89,7 +89,8 @@ Toggle **`Trace`** in the top header anytime to inspect live telemetry: *Selecte
 
 ### Scenario 3: Live Fair-Quote On-Site Verifier (Mid-Job)
 1. Open the **Bookings** tab and locate *Split AC Service & Repair* (or tap **Verify Proof Interactively with UC Clarity**).
-2. Check *AC Gas Refill — ₹3,500* and answer the 2 Yes/No diagnostic checks → flags `High vs. Standard Rate Card (₹2,400–₹2,900 + GST)`, shows urgency (`Verify First`), 2-step PSI + leak-test checklist, and **`Ask Pro for Proof First`** guidance.
+2. Inspect the visual breakdown: **Local Vendor Avg ({city})** (e.g., `₹3,900` in Bengaluru, area range `₹3,500–₹4,300`) vs. **UC Pro Quoted** (`₹2,500`, `₹2,950` incl. 18% GST, within UC Standard Rate Card `₹2,400–₹2,900`) plotted on the visual range gauge, alongside the 3-step `UrgencyMeter` (`Verify First`) and tap-to-tick 2-step PSI + leak-test proof checklist.
+3. You can also test entering an inflated custom quote (e.g., `₹3,500`) in **UC Clarity** to verify it flags `High vs. Standard Rate Card`.
 
 ### Scenario 4: Conversational Booking Help, Clean Photo/Video Check & Multilingual Voice
 1. Open **UC Clarity** from Home and ask *"I want to book AC service, not sure which package I need"* → asks qualifying questions with clickable quick-reply chips (`service_required: false`) before recommending a specific package.

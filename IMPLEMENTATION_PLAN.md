@@ -47,7 +47,7 @@ This document records the completed implementation phases, current file-by-file 
 | `data/knowledge_base.json` | 9 categories, 21 services, 17 rate cards, urgency rules, GST config, 14 RAG chunks |
 | `lib/categories.ts` | Category metadata, default options, and photo confirmation prompts |
 | `lib/types.ts` | Shared TypeScript interfaces for requests, tools, bookings, slots, and trace |
-| `lib/pricing.ts` | Deterministic totals, 18% GST, cart math, and rate-card evaluation |
+| `lib/pricing.ts` | Deterministic totals, 18% GST, cart math, rate-card & city local-vendor avg evaluation |
 | `lib/rag.ts` | Local TF-IDF + metadata chunk retriever |
 | `lib/guardrails.ts` | Runtime invariants (prices, non-pushy, photo confirm, policy text) |
 | `lib/agent.ts` | Gemini + fallback router, vision/audio handling, and 5 tool executors |
@@ -58,7 +58,7 @@ This document records the completed implementation phases, current file-by-file 
 | `app/slots/page.tsx` | Professional selector (`Best Available` + past pros), dates, and time slots |
 | `app/checkout/page.tsx` | Simulated checkout & payment summary redirecting to `/bookings` |
 | `app/bookings/page.tsx` | Live booking tracker + proactive mid-job alerts + My Home Care |
-| `components/*` | `AppShell`, `AppContext`, `ClaritySheet`, `LiveWorkTracker`, `AgentTraceDrawer`, cards |
+| `components/*` | `AppShell`, `AppContext`, `ClaritySheet`, `LiveWorkTracker`, `AgentTraceDrawer`, `VisualAuditBlocks`, cards |
 | `README.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md` | Product guide, architecture reference, and implementation inventory |
 
 ---
