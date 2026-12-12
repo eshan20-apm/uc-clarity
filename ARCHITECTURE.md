@@ -1,6 +1,6 @@
 # UC Clarity — System Architecture
 
-**UC Clarity** is structured around a strict separation between **LLM reasoning/routing** and **deterministic pricing, RAG retrieval, and guardrail enforcement**. The LLM never invents prices, never performs tax math, and cannot bypass non-pushy or photo-confirmation rules.
+**UC Clarity** separates **multimodal LLM reasoning/routing** from **deterministic pricing, local RAG retrieval, and runtime guardrail enforcement**. The LLM never invents prices, never computes 18% GST totals, and cannot push bookings when media looks clean or qualifying context is incomplete.
 
 ---
 
@@ -8,83 +8,80 @@
 
 ```mermaid
 flowchart TD
-    UI["Mobile-Web UI (Home / Services / Bookings)"] -->|"Zero-friction flow"| LS["localStorage (Cart, Bookings, Check-ins)"]
-    UI -->|"Contextual Sheet / Voice / Photo"| API["POST /api/agent"]
+    UI["Mobile-Web UI (Home / Services / Slots / Checkout / Bookings)"] -->|"Cart in sessionStorage"| SS["sessionStorage (Active Cart)"]
+    UI -->|"Bookings, Slots, City, Trace"| LS["localStorage (Bookings, Slots, Trace)"]
+    UI -->|"Chat, Voice Audio, Photo/Video Frames"| API["POST /api/agent"]
 
     subgraph Server["Next.js Server Route & Agentic Core"]
         API --> RAG["Local RAG Retriever (lib/rag.ts)"]
-        KB["/data/knowledge_base.json"] -->|"Catalog, Rate Cards, Tips, Chunks"| RAG
-        KB -->|"Exact Prices & 18% GST"| PR["Deterministic Pricing Layer (lib/pricing.ts)"]
+        KB["/data/knowledge_base.json"] -->|"9 Categories, 21 Services, 17 Rate Cards"| RAG
+        KB -->|"Exact Prices, 18% GST, Urgency Rules"| PR["Deterministic Pricing Layer (lib/pricing.ts)"]
 
         RAG -->|"Top-K Chunks"| RT{"Agentic Router (lib/agent.ts)"}
-        RT -->|"GEMINI_API_KEY present"| GEM["Gemini 2.5 Flash (Function Calling + Vision)"]
-        RT -->|"Missing key / rate-limit / timeout"| FB["Deterministic Intent & Input Router"]
+        RT -->|"GEMINI_API_KEY present"| GEM["Gemini 2.5 Flash -> 3.5 Flash Lite Fallback (Tools + Vision + Audio)"]
+        RT -->|"Missing key / rate-limit / error"| FB["Deterministic Intent & Input Router"]
 
-        GEM -->|"Selected Tool + Args"| TOOLS
+        GEM -->|"Selected Tool + Args + Transcript"| TOOLS
         FB -->|"Selected Tool + Args"| TOOLS
 
-        subgraph TOOLS["4 Agent Tools"]
-            T1["1. compare_local_quote"]
-            T2["2. simulate_all_in_bill"]
-            T3["3. verify_onsite_quote"]
-            T4["4. run_home_care_checkin"]
+        subgraph TOOLS["5 Agent Tools"]
+            T0["1. respond_and_qualify"]
+            T1["2. compare_local_quote"]
+            T2["3. simulate_all_in_bill"]
+            T3["4. verify_onsite_quote"]
+            T4["5. run_home_care_checkin"]
         end
 
-        TOOLS <-->|"Authoritative Math & Ranges"| PR
+        TOOLS <-->|"Authoritative Math & Bounds"| PR
         TOOLS -->|"Raw Tool Result"| GR["Guardrail Gate (lib/guardrails.ts)"]
     end
 
-    GR -->|"Verified Payload + Trace Telemetry"| UI
-    UI -->|"Optional Header Toggle"| TRACE["Agent Trace Drawer"]
+    GR -->|"Verified Payload + Detected Language + Trace"| UI
+    UI -->|"Header Trace Toggle"| TRACE["Agent Trace Drawer"]
 ```
 
 ---
 
 ## Core Architectural Layers
 
-### 1. Client Layer (Zero-Friction UI + Contextual Overlay)
-- **Zero-Friction Main Flow:** `Home -> Services -> Add -> Cart` is pure React state backed by `localStorage` (`lib/storage.ts`). No AI calls, modals, or interstitials block fast bookers.
-- **UC Clarity Overlay (`ClaritySheet.tsx`):** Opens on demand via:
-  - Quiet inline `"Estimate real bill / Compare quote"` links on service cards and inside the cart.
-  - Compact floating `UC Clarity` pill anchored cleanly above the sticky `CartBar`.
-  - `"Verify an extra quote"` CTA on the active on-site booking card (`Bookings` tab).
-  - `"5-Second Health Check"` CTA on 45-day / 60-day completed cards (`Home` strip & `Bookings` tab).
-- **Multimodal Inputs:** Supports screen-aware quick-action chips, Web Speech API voice capture (with text input fallback), and optional base64 photo upload.
+### 1. Client Layer (Zero-Friction Booking + Live Work Tracker + Chat Overlay)
+- **Navigation (`components/AppShell.tsx`):**
+  - Sticky header (`Home`, city dropdown, `Trace` drawer toggle, `Wallet ₹0`, `Profile` popover).
+  - Sticky 6-tab bottom belt (`UC`, `Beauty`, `Native`, `Cleaning`, `Repairs`, `Bookings`).
+- **Booking Flow:**
+  - `Home (/)` → Live service search, **My Home Care** strip (max 2 past services), and 9-category **All Services** grid.
+  - `Services (/services)` → 9-category pill bar, service cards, sticky `CartBar` (`Clear` + `Select Slot`).
+  - `Slots (/slots)` → **Select Professional** (`Best Available` + past pros `Rajesh K.`, `Arjun V.`, `Meera N.`), 4 date boxes, and bandwidth-aware time-slot boxes.
+  - `Checkout (/checkout)` → Slot & pro summary, deterministic 18% GST breakdown, simulated payment method, creating a live `BookingRecord` and redirecting to `/bookings?track=...`.
+  - `Bookings (/bookings)` + `LiveWorkTracker.tsx` → 4-stage live progress tracker, timestamped timeline updates, and proactive mid-job Additional Work Clarity Alerts (what is happening, *"Can this wait?"* urgency assessment, rate-card comparison, local vendor risk baseline, 2-step proof checklist, Approve/Decline actions).
+- **UC Clarity Conversational Overlay (`components/ClaritySheet.tsx`):**
+  - Multi-turn chat interface with starter prompt chips, inline structured cards, and 1-tap booking shortcuts (`Add & Select Slot`) shown only when a service is genuinely needed.
+  - **Voice Capture:** Primary `MediaRecorder` (`audio/webm` / `audio/mp4`) sent as `audio_attachment` to Gemini Multimodal Audio for automatic all-India language detection, with language selector and Web Speech API fallback.
+  - **Photo & Video Inspection:** Compresses images to JPEG and extracts up to 3 keyframes from uploaded videos (`extractVideoFrames`), sending them with `bookings_context` to `/api/agent`.
 
 ### 2. Local RAG Pipeline (`lib/rag.ts` + `/data/knowledge_base.json`)
-- **Zero External Vector DB:** Avoids runtime network or database dependencies for reliable Vercel deployment.
-- **Retrieval Scoring:** Tokenizes the user message, active screen, category, and structured inputs, scoring `rag_chunks` in `/data/knowledge_base.json` using TF-IDF weighting plus metadata boosts (`category`, `workflow`, `tags`).
-- **Output:** Supplies the top 3 relevant knowledge chunks (service scope facts, UC equipment details, physical proof checklists, and free upkeep tips) to both the Agentic Router and the `Agent Trace` telemetry payload.
+- **Zero External Vector DB:** Pure TypeScript TF-IDF + category/workflow/tag scoring over 14 structured chunks in `/data/knowledge_base.json`.
+- **Catalog & Rate Cards:** Single source of truth for 9 categories, 21 services, 17 rate-card add-ons (with `urgency_level`: `do_now` | `verify_first` | `can_wait` and `can_it_wait_note`), and 9 category competitor baselines.
 
 ### 3. Agentic Router (`lib/agent.ts`)
-Receives `{ current_screen, active_category, city, user_message, structured_inputs, optional_image_base64, active_tool_hint }` and selects one of four tools:
+Receives `{ current_screen, active_category, city, user_message, messages, bookings_context, media_attachments, audio_attachment, preferred_voice_language, active_tool_hint, structured_inputs }` and routes to one of 5 declared tools:
 
-| Tool Name | Trigger Context | Primary Inputs | Deterministic Output |
-| :--- | :--- | :--- | :--- |
-| `compare_local_quote` | Pre-Book (`Services` / `Cart`) | `service_id`, `local_quote_amount` | Side-by-side UC vs. typical local vendor on equipment, warranty, and exact all-in price incl. 18% GST |
-| `simulate_all_in_bill` | Pre-Book (`Services` / `Cart`) | `service_id`, `unit_type`, `symptom`, `last_serviced` | Guaranteed Base + 18% GST + All-In Total + Add-On Probability Bar |
-| `verify_onsite_quote` | Mid-Job (`Bookings` Active Card) | `addon_id`, `quoted_amount`, `cooled_initially`, `psi_gauge_shown` | Rate-card range comparison flag + 2-step physical proof checklist + guidance |
-| `run_home_care_checkin` | Post-Service (`Home` 45-Day Demo / `Bookings` Completed) | `booking_id`, `category`, `condition`, `optional_image`, `human_confirmed_issue` | Free upkeep tip (`No booking needed yet`), mandatory photo human-confirm step, or smallest targeted service |
+| Tool Name | Purpose | Key Deterministic Outputs |
+| :--- | :--- | :--- |
+| `respond_and_qualify` | Honest Q&A, booking qualification, clean/dirty photo & video inspection | `visual_condition`, `past_service_context`, `qualifying_questions`, `free_upkeep_tip`, optional `recommended_service` |
+| `compare_local_quote` | Pre-book quote comparison | Side-by-side Equipment, Warranty, All-In Price (`Base + 18% GST`) |
+| `simulate_all_in_bill` | Pre-book bill & probability estimator | Guaranteed `Base + 18% GST` + Add-On Probability Bar |
+| `verify_onsite_quote` | Mid-job technician quote audit | Rate-card status flag, urgency & *"Can it wait?"* note, 2-step physical proof checklist |
+| `run_home_care_checkin` | Structured 45–60 day check-in | Free upkeep tip (`No booking needed yet`), photo human-confirm gate, or smallest targeted service |
 
-- **Primary Mode (`gemini-2.5-flash`):** Uses Gemini function declarations (and multimodal image input when a photo is uploaded) to classify intent, extract structured arguments, and draft a concise, empathetic explanation grounded in the retrieved RAG chunks.
-- **Deterministic Fallback Mode:** Automatically engages if `GEMINI_API_KEY` is absent, errors, or times out. Uses screen context, `active_tool_hint`, `structured_inputs`, and keyword matching to invoke the exact same deterministic tool functions and RAG snippets.
+- **Model Resolution & Caching:** Tries `gemini-2.5-flash`; if Google's API returns `404` / `NOT_FOUND` on newer keys, automatically falls back to `gemini-3.5-flash-lite` and caches the working model in module memory. Falls back cleanly to `deterministic-fallback` if `GEMINI_API_KEY` is missing or errors.
 
-### 4. Deterministic Pricing Layer (`lib/pricing.ts`)
-- Single source of truth: `/data/knowledge_base.json`.
-- Computes:
-  - `gstAmount = Math.round(basePrice * 0.18)` (or exact 2-decimal/integer rupee rounding consistently applied across Cart and Clarity cards).
-  - `allInTotal = basePrice + gstAmount`.
-  - Standard rate-card min/max comparisons for mid-job extras (e.g., `ac_gas_refill`: `₹2,400–₹2,900` vs. quoted `₹3,500`).
-  - Cart totals and add-on probability band totals.
-- Even when Gemini generates natural-language commentary, final numeric breakdowns displayed in UI cards come strictly from `lib/pricing.ts`.
-
-### 5. Guardrail Gate (`lib/guardrails.ts`)
-Every response passes through a synchronous verification layer before leaving `/api/agent`, producing explicit pass/fail flags surfaced in the `Agent Trace` drawer:
-
-1. **`zero_hallucinated_prices`:** Cross-checks every price and 18% GST figure in `card_payload` against `lib/pricing.ts` and overwrites any discrepancy from `knowledge_base.json`.
-2. **`non_pushy_check`:** When `run_home_care_checkin` receives `cooling_great` or `still_spotless` (and no confirmed issue), enforces `status = "No booking needed yet"` and strips any `recommended_service` or booking CTA (`booking_cta = null`).
-3. **`photo_human_confirm`:** When `optional_image_base64` is provided and `human_confirmed_issue === null`, suppresses any service recommendation and forces `requires_human_confirmation = true` with a 1-tap `[Yes / No]` prompt.
-4. **`no_competitor_or_discount`:** Scans text output to ensure no coupon/discount/membership offers and no recommendations to hire local vendors.
+### 4. Deterministic Pricing (`lib/pricing.ts`) & Guardrail Gate (`lib/guardrails.ts`)
+Every response passes through `applyGuardrails()` before returning:
+1. **`zero_hallucinated_prices`:** Recomputes all base prices, 18% GST (`Math.round(base * 0.18)`), all-in totals, and rate-card bounds directly from `/data/knowledge_base.json`.
+2. **`non_pushy_check`:** Guarantees `recommended_service = null` whenever `visual_condition === "clean"`, `service_required === false`, or check-in condition is healthy (`cooling_great` / `still_spotless`).
+3. **`photo_human_confirm`:** When media is attached with mild/uncertain marks (`mild_surface`) or in check-in/bill-simulation without `human_confirmed_issue`, suppresses recommendations until 1-tap customer confirmation.
+4. **`no_competitor_or_discount`:** Sanitizes any accidental discount/coupon or local-vendor referral phrasing.
 
 ---
 
@@ -97,18 +94,11 @@ sequenceDiagram
     participant API as /api/agent
     participant Trace as AgentTraceDrawer
 
-    User->>Sheet: Tap chip / speak / upload photo
-    Sheet->>API: POST payload
-    API-->>Sheet: { tool_used, card_payload, assistant_note, trace }
-    Sheet->>User: Render structured Clarity Card
-    Sheet->>Trace: Store latest trace in AppState
-    User->>Trace: Toggle "Agent Trace" pill in Top Bar
-    Trace->>User: Display Tool, RAG Chunks, Guardrails Passed, Latency, Mode
+    User->>Sheet: Type, record Indian voice, or upload photo/video
+    Sheet->>API: POST request (with messages, bookings_context, media/audio)
+    API-->>Sheet: { tool_used, detected_language, transcribed_query, card_payload, assistant_note, trace }
+    Sheet->>User: Render transcript/language badge + honest reply / card
+    Sheet->>Trace: Store latest trace in AppContext & localStorage
+    User->>Trace: Toggle "Trace" pill in Top Bar
+    Trace->>User: Display Tool, Execution Mode, RAG Chunks, Guardrails, Latency
 ```
-
-When toggled on, the `Agent Trace` drawer displays:
-- **Selected Tool** (e.g., `verify_onsite_quote`)
-- **Execution Mode** (`gemini-2.5-flash` or `deterministic-fallback`)
-- **Retrieved RAG Chunks** (chunk IDs, titles, and relevance scores)
-- **Guardrail Checks Passed** (`Zero Hallucinated Prices`, `Non-Pushy Check`, `Photo Human-Confirm`, `No Discounts / No Competitor Referral`)
-- **Response Latency** (ms)

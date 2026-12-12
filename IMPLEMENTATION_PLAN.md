@@ -1,114 +1,71 @@
-# UC Clarity — Implementation Plan
+# UC Clarity — Implementation Plan & Inventory
 
-This document outlines the phased build plan, file-by-file inventory, and end-to-end verification checklist for **UC Clarity**.
+This document records the completed implementation phases, current file-by-file inventory, and verification status for **UC Clarity**.
 
----
-
-## Phase 1: Project Setup, Schema & Deterministic Core
-**Goal:** Establish the Next.js TypeScript workspace, single-source-of-truth knowledge base, domain types, and zero-hallucination pricing math.
-
-1. Initialize Next.js App Router project (`TypeScript`, `Tailwind CSS`, `lucide-react`, `@google/genai`).
-2. Create `.env.example` documenting `GEMINI_API_KEY`.
-3. Author `/data/knowledge_base.json` with:
-   - `metadata`: `gst_rate: 0.18`, cities (`Kolkata`, `Bengaluru`, `Gurugram`), warranty rules, and factual local-vendor comparison baselines.
-   - `services`:
-     - **AC & Appliance Repair:** *Foam-Jet AC Service* (`₹599`), *AC Cooling Check & Repair* (`₹299`).
-     - **Kitchen & Bathroom Deep Cleaning:** *Complete Kitchen Cleaning* (`₹999`), *Regular Chimney & Stove Clean* (`₹399`), *Intense Bathroom Cleaning* (`₹499`).
-   - `rate_cards`: Deterministic mid-job add-ons (*AC Gas Refill ₹2,400–₹2,900*, *AC Capacitor ₹450–₹750*, *AC PCB Repair ₹1,200–₹1,800*, *AC Drain Pipe Flush ₹300–₹500*, *Chimney Deep Degrease ₹599*) with 2-step proof checklists and Yes/No diagnostic questions.
-   - `rag_chunks`: Structured scope, comparison, diagnostic, and free post-service upkeep tips.
-4. Build `lib/types.ts` (service, cart, booking, tool request/response, guardrail flags, trace telemetry).
-5. Build `lib/pricing.ts` (base price lookup, exact 18% GST calculation, all-in total, rate-card variance check, add-on probability breakdown).
-6. Build `lib/seed.ts` (active *Split AC Service & Repair — Technician On-Site* booking + 45-day *Complete Kitchen Deep Clean* and 60-day *Split AC Foam-Jet Service* completed bookings).
+- **Production URL:** https://uc-clarity.vercel.app
+- **GitHub Repository:** https://github.com/eshan20-apm/uc-clarity
 
 ---
 
-## Phase 2: Local RAG, Agentic Router, 4 Tools & Guardrails
-**Goal:** Implement `/api/agent` with Gemini 2.5 Flash function-calling + vision, local TF-IDF RAG, automatic deterministic fallback, and strict guardrails.
+## Completed Phases
 
-1. Build `lib/rag.ts`:
-   - Lightweight TF-IDF + category/workflow/tag boost retriever over `knowledge_base.json`.
-   - Returns top 3 chunks with IDs, titles, and scores for trace telemetry.
-2. Build `lib/guardrails.ts`:
-   - `enforceZeroHallucinatedPrices()` — verifies and pins all prices & 18% GST totals to `lib/pricing.ts`.
-   - `enforceNonPushyCheckin()` — strips booking CTAs when `Cooling great` or `Still spotless` is selected.
-   - `enforcePhotoHumanConfirm()` — requires 1-tap human confirmation whenever an image is uploaded without `human_confirmed_issue`.
-   - `enforcePolicyLanguage()` — strips any accidental discount/coupon or local-vendor referral phrasing.
-3. Build `lib/agent.ts`:
-   - Implements the 4 tools (`compare_local_quote`, `simulate_all_in_bill`, `verify_onsite_quote`, `run_home_care_checkin`).
-   - Integrates `@google/genai` (`gemini-2.5-flash`) with tool declarations and optional image vision part.
-   - Wraps Gemini call in safe try/catch + timeout fallback to deterministic routing so every scenario works with or without `GEMINI_API_KEY`.
-   - Records `latency_ms`, `mode`, `selected_tool`, `rag_chunks`, and `guardrails_passed` for the `Agent Trace` drawer.
-4. Build `app/api/agent/route.ts`:
-   - Validates request JSON and returns `{ tool_used, card_payload, assistant_note, trace }`.
+### Phase 1: Project Setup, Catalog & Deterministic Core
+- Initialized Next.js 15 App Router (`TypeScript`, `Tailwind CSS v4`, `lucide-react`, `@google/genai`).
+- Authored `/data/knowledge_base.json` with **9 categories**, **21 services**, **17 rate-card add-ons** (with `urgency_level` and `can_it_wait_note`), **18% GST metadata**, competitor baseline profiles, and **14 RAG chunks**.
+- Built `lib/categories.ts`, `lib/types.ts`, `lib/pricing.ts`, `lib/seed.ts`, and `lib/storage.ts` (`sessionStorage` for active cart so new visits start empty; `localStorage` for city, selected slot/pro, bookings, and trace).
 
----
+### Phase 2: Local RAG, Multimodal Agentic Router & Guardrails
+- Built `lib/rag.ts` (local TF-IDF + metadata scorer) and `lib/guardrails.ts` (`zero_hallucinated_prices`, `non_pushy_check`, `photo_human_confirm`, `no_competitor_or_discount`).
+- Built `lib/agent.ts` and `app/api/agent/route.ts` with 5 tools (`respond_and_qualify`, `compare_local_quote`, `simulate_all_in_bill`, `verify_onsite_quote`, `run_home_care_checkin`), Gemini Vision (`image/*` + extracted video frames), Gemini Multimodal Audio auto-detecting all Indian languages, `gemini-2.5-flash` -> `gemini-3.5-flash-lite` automatic `404` fallback caching, and `deterministic-fallback`.
 
-## Phase 3: Zero-Friction Core UI (3 Screens + State Persistence)
-**Goal:** Build the centered mobile-web UC interface (`430px` frame) with uninterrupted browsing, cart math, and `localStorage` persistence.
+### Phase 3: Core UC UI, Slot & Pro Selection, Checkout & Live Work Tracker
+- Built `components/AppShell.tsx` (sticky `Home` + city header, `Trace` toggle, `Wallet ₹0`, `Profile` popover, and 6-tab bottom belt: `UC`, `Beauty`, `Native`, `Cleaning`, `Repairs`, `Bookings`).
+- Built `app/page.tsx` (`Search for a service` live search, **My Home Care** strip at top capped to max 2 past services, **All Services** 9-category grid).
+- Built `app/services/page.tsx`, `components/ServiceCard.tsx`, and `components/CartBar.tsx` (`Clear` + `Select Slot`).
+- Built `app/slots/page.tsx` (`Best Available` + past professionals `Rajesh K.`, `Arjun V.`, `Meera N.`, 4 date boxes, and bandwidth-reactive time-slot boxes).
+- Built `app/checkout/page.tsx` (selected slot & pro summary, deterministic 18% GST breakdown, simulated payment methods, and booking creation redirecting to `/bookings?track=...`).
+- Built `app/bookings/page.tsx` and `components/LiveWorkTracker.tsx` (4-stage live progress bar, timestamped timeline, `Simulate Next Update`, proactive mid-job Additional Work Clarity Alerts, and My Home Care health checks).
 
-1. Build `lib/storage.ts` and global React context in `app/layout.tsx`:
-   - Persists `city` (`Kolkata` | `Bengaluru` | `Gurugram`), `cart`, `bookings`, `checkinHistory`, and `latestTrace`.
-2. Build `components/AppShell.tsx`:
-   - Sticky Top Bar with city selector dropdown and subtle **`Agent Trace`** toggle pill (off by default).
-   - Sticky Bottom Tab Bar (`Home` and `Bookings`).
-3. Build **Screen 1 (`app/page.tsx` + `components/HomeCareStrip.tsx`)**:
-   - 2-category grid (**AC & Appliance Repair**, **Kitchen & Bathroom Deep Cleaning**) linking into `/services`.
-   - **My Home Care** strip showing the 45-day Kitchen Clean and 60-day AC Service cards + **"Demo: Preview 45-Day Check-In"** toggle pill.
-4. Build **Screen 2 (`app/services/page.tsx`, `components/ServiceCard.tsx`, `components/CartBar.tsx`, `components/CheckoutPreviewModal.tsx`)**:
-   - Category filter tabs, UC-style service cards with `Add` / quantity stepper, and quiet inline `"Estimate real bill / Compare quote"` links.
-   - Sticky `CartBar` displaying item count, Base Total, exact **18% GST**, and **All-In Total**.
-   - Simulated `CheckoutPreviewModal` (informational order summary only, no payment).
-5. Build **Screen 3 (`app/bookings/page.tsx`)**:
-   - Active On-Site card (*Split AC Service & Repair — Technician On-Site*) with prominent **"Verify an extra quote"** CTA.
-   - Completed **My Home Care** cards with 1-tap **"5-Second Health Check"** CTAs and saved check-in history badges.
+### Phase 4: UC Clarity Conversational Multimodal Assistant & Agent Trace
+- Rebuilt `components/ClaritySheet.tsx` as a multi-turn conversational chatbot with:
+  - Honest Q&A and booking qualification (`respond_and_qualify`)
+  - Photo & video frame inspection paired with customer booking history (`bookings_context`)
+  - `MediaRecorder` voice capture auto-detecting all Indian languages + language selector + Web Speech API fallback
+  - Inline cards (`QuoteComparatorCard`, `BillSimulatorCard`, `FairQuoteVerifierCard`, `HomeCareCheckinCard`)
+- Built `components/AgentTraceDrawer.tsx` displaying live tool, model execution mode, RAG chunks, guardrail checks, and latency.
+
+### Phase 5: GitHub, Vercel Deployment & Documentation
+- Connected GitHub repository `eshan20-apm/uc-clarity` to Vercel (`eshanapm/uc-clarity`, auto-deploying `main`) with encrypted `GEMINI_API_KEY`.
+- Updated `README.md`, `ARCHITECTURE.md`, and `IMPLEMENTATION_PLAN.md`.
 
 ---
 
-## Phase 4: UC Clarity Contextual Overlay & Agent Trace Drawer
-**Goal:** Implement the contextual bottom sheet, multimodal inputs, 4 interactive tool cards, and live telemetry drawer.
+## File-by-File Inventory
 
-1. Build `components/ClarityFloatingPill.tsx`:
-   - Compact indigo/teal (`#4F46E5` / `#0D9488`) pill at bottom-right, dynamically offset *above* the `CartBar` when items are in cart so it never overlaps `Add` or `View Cart`.
-2. Build `components/ClaritySheet.tsx`:
-   - Screen-aware quick-action chips (2–3 relevant prompts per screen).
-   - Voice Mic button using Web Speech API (`SpeechRecognition`) with graceful fallback to text input when unsupported.
-   - Optional Camera/Photo upload icon with client-side preview & resize.
-3. Build the 4 specialized result cards in `components/clarity-cards/`:
-   - `QuoteComparatorCard.tsx` (side-by-side Equipment, Warranty, All-In Price incl. 18% GST)
-   - `BillSimulatorCard.tsx` (2–3 quick-tap inputs -> Base + 18% GST + Add-On Probability Bar)
-   - `FairQuoteVerifierCard.tsx` (extra quote selector/input + 2 Yes/No checks -> Rate-Card Check + 2-Step Proof Checklist + Guidance Badge)
-   - `HomeCareCheckinCard.tsx` (1-tap condition chips + photo human-confirm `[Yes / No]` gate + free upkeep tip or smallest targeted service jump)
-4. Build `components/AgentTraceDrawer.tsx`:
-   - Slide-down / expandable telemetry panel triggered by the header `Agent Trace` pill.
-
----
-
-## Phase 5: Documentation & End-to-End Verification
-
-### File-by-File Inventory
 | Path | Responsibility |
 | :--- | :--- |
-| `data/knowledge_base.json` | Services, deterministic rate cards, 18% GST config, RAG chunks |
-| `lib/types.ts` | Shared TypeScript interfaces |
-| `lib/pricing.ts` | Deterministic totals, 18% GST, rate-card verification |
+| `data/knowledge_base.json` | 9 categories, 21 services, 17 rate cards, urgency rules, GST config, 14 RAG chunks |
+| `lib/categories.ts` | Category metadata, default options, and photo confirmation prompts |
+| `lib/types.ts` | Shared TypeScript interfaces for requests, tools, bookings, slots, and trace |
+| `lib/pricing.ts` | Deterministic totals, 18% GST, cart math, and rate-card evaluation |
 | `lib/rag.ts` | Local TF-IDF + metadata chunk retriever |
-| `lib/guardrails.ts` | Runtime invariants (prices, non-pushy, photo confirm, policy) |
-| `lib/agent.ts` | Gemini 2.5 Flash router + deterministic fallback + 4 tools |
-| `lib/seed.ts` & `lib/storage.ts` | Seeded bookings & `localStorage` persistence |
-| `app/api/agent/route.ts` | Server API endpoint |
-| `app/page.tsx`, `app/services/page.tsx`, `app/bookings/page.tsx` | The 3 core screens |
-| `components/*` | Shell, Cart, Checkout Modal, Clarity Sheet, 4 Tool Cards, Trace Drawer |
-| `README.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md` | Product guide, architecture, and build plan |
+| `lib/guardrails.ts` | Runtime invariants (prices, non-pushy, photo confirm, policy text) |
+| `lib/agent.ts` | Gemini + fallback router, vision/audio handling, and 5 tool executors |
+| `lib/seed.ts` & `lib/storage.ts` | Past professionals, slot bandwidths, seeded bookings, and browser storage |
+| `app/api/agent/route.ts` | Server `POST /api/agent` endpoint |
+| `app/page.tsx` | Home (`Search`, `My Home Care` max 2, 9-category `All Services` grid) |
+| `app/services/page.tsx` | 9-category service listing + `CartBar` + `ClarityFloatingPill` |
+| `app/slots/page.tsx` | Professional selector (`Best Available` + past pros), dates, and time slots |
+| `app/checkout/page.tsx` | Simulated checkout & payment summary redirecting to `/bookings` |
+| `app/bookings/page.tsx` | Live booking tracker + proactive mid-job alerts + My Home Care |
+| `components/*` | `AppShell`, `AppContext`, `ClaritySheet`, `LiveWorkTracker`, `AgentTraceDrawer`, cards |
+| `README.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md` | Product guide, architecture reference, and implementation inventory |
 
-### Verification Checklist
-- [ ] **Build & Types:** `npm run lint` and `npm run build` succeed cleanly with zero errors.
-- [ ] **Zero-Friction Fast Path:** `Home -> Services -> Add -> Cart -> Checkout Preview` completes with zero AI pop-ups or interruptions.
-- [ ] **Deterministic Pricing:** Cart totals and all 4 Clarity tools compute exact `Base + 18% GST` matching `knowledge_base.json`.
-- [ ] **Scenario 1 (Local Quote Comparator):** `"Local guy quoted ₹500 for AC service"` renders factual UC vs. Local comparison with zero vendor referrals.
-- [ ] **Scenario 2 (Bill Simulator):** Quick taps render Base + 18% GST + Add-On Probability Bar (`65% | 25% | 10%`).
-- [ ] **Scenario 3 (On-Site Verifier):** *AC Gas Refill — ₹3,500* + 2 Yes/No checks flags standard rate card (`₹2,400–₹2,900`), renders 2-step PSI + leak-test proof checklist, and shows guidance.
-- [ ] **Scenario 4 (45–60 Day Check-In):**
-  - `Cooling great` / `Still spotless` shows 1 free upkeep tip, **"No booking needed yet"**, and **no booking CTA**.
-  - Photo upload always triggers **1 mandatory human confirmation tap** before recommending any package.
-- [ ] **Fallback & Trace:** All 4 workflows succeed with `GEMINI_API_KEY` unset, and `Agent Trace` displays tool, RAG chunks, guardrails passed, and latency.
-- [ ] **Responsive Layout:** Centered `430px` frame on desktop and full-bleed on `375px` mobile; floating `UC Clarity` pill sits cleanly above `CartBar` without overlapping `Add` or `View Cart`.
+---
+
+## Verification Checklist
+- [x] **Build & Types:** `npx tsc --noEmit`, `npm run lint`, and `npm run build` pass with zero warnings/errors (`9/9` static routes + `/api/agent`).
+- [x] **Empty Cart on New Visit:** Active cart uses `sessionStorage` and clears legacy `localStorage` cart keys; `CartBar` includes a `Clear` action.
+- [x] **End-to-End Booking Flow:** `Home -> Services -> Add -> Slots (Pro Bandwidth) -> Checkout (18% GST) -> Bookings (Live Tracker & Mid-Job Alert)` verified.
+- [x] **Honest Multimodal AI & Indian Languages:** Multi-turn booking qualification, clean photo non-pushy inspection citing past booking history, and Hindi/Tamil/Bengali/Hinglish routing verified against live Gemini API.
+- [x] **Production Deployment:** Deployed on Vercel (`https://uc-clarity.vercel.app`) synced with GitHub (`eshan20-apm/uc-clarity`).
